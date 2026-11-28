@@ -176,7 +176,8 @@ $EO_LITERAL_TYPE_DECL$
    (f (-> T V V)) (a U) (b U))
   (eo::requires ($eo_is_list f a) true
   (eo::requires ($eo_is_list f b) true
-    ($eo_list_concat_rec a b))))
+  (eo::requires (eo::eq ($eo_get_nil_rec f a) ($eo_get_nil_rec f b)) true
+    ($eo_list_concat_rec a b)))))
 
 ;;; $eo_list_nth
 
