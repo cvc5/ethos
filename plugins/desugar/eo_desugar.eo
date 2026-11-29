@@ -353,7 +353,8 @@ $EO_LITERAL_TYPE_DECL$
    (f (-> T U V)) (a W1) (b W2))
   (eo::define ((ea ($eo_get_elements f a)))
   (eo::define ((eb ($eo_get_elements f b)))
-    (eo::and ($eo_list_minclude_rec ea eb true) ($eo_list_minclude_rec eb ea true)))))
+  (eo::requires (eo::eq ($eo_get_nil_rec f a) ($eo_get_nil_rec f b)) true
+    (eo::and ($eo_list_minclude_rec ea eb true) ($eo_list_minclude_rec eb ea true))))))
 
 ;;; $eo_list_diff
 
