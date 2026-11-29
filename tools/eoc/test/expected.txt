@@ -2,9 +2,9 @@
 # regress.py, under a directory named for the signature each
 # compiled. This is what says the bytes have not moved; run that
 # file with --update to write this one.
-0056e3e6a0123393287839882fd7302aa5979395103c650377373f165d05ac2f  Booleans-rules/eo.eo
-8e941951c1af776f2701de722acaaa4e1c263c1f4121e1ba41ac30c60b735735  Booleans-rules/lean-booleans-rules-defs.eo
-b5fd51570fef53719b87a6f1cea6afc9d511585818aeba40e89ddabef8d1d9fa  Booleans-rules/lean-booleans-rules-desugar.eo
+efb86f568d4de8506772c00f2596e79299cc0834dab6f6bdb913ebe67d995ee6  Booleans-rules/eo.eo
+4bbabd53fb465d966266ed26f9629a7b9b14abe5639d27cd032d625f294a05ed  Booleans-rules/lean-booleans-rules-defs.eo
+8c90c53c9e17264e7d3088a44080ab476acd3dd7541f587e04bf1e58bbd4d5cd  Booleans-rules/lean-booleans-rules-desugar.eo
 acf938b97803c355608a6ae9de8c7f75fc2f58c055158646650ed91997ab218d  Booleans-rules/lean-booleans-rules-final.eo
 d63e0890c8c6b9f3c3d3c784de6c80d93c0d188b0b450302e8b4b6cd6a97bf36  Booleans-rules/lean-booleans-rules-trim.eo
 9a9e0e68b2b760e4234673e89c32ac226b0658dbcc12205ab919da5041cc7aa8  Booleans-rules/lean/Logos.lean
@@ -24,13 +24,13 @@ da481cd71fa2deeab8ba39b507f3adcd8d0e220c7cc5c9973b2194c7cd3423be  Booleans-rules
 041bf3f1a9c6c2faf7a88130c1988a6214df05bb357ebc28a47efa67c23d7198  Booleans-rules/lean/Spec.lean
 862d71f0f9c7e2c80685037a4c7c8f987299b658f9a277e710517b4580a7617b  Booleans-rules/sygus/final-booleans-rules-and_intro.sy
 6436b5358d7e033ae2b3e500ebb1925527f85a06ed2bd305f3e5a8e8a1fb4d06  Booleans-rules/trim-booleans-rules.eo
-a0aadcbdba2f11da6b7541f5bf32277130ea464efc3086ab2d34ea7869968b3c  Booleans-rules/trim-d-booleans-rules.eo
+7d4870a8d9dd6e3cc58d9d9c314bd43a62abc080ff45f56e7c607a03a1d8d6da  Booleans-rules/trim-d-booleans-rules.eo
 19cde055cb0490f638d56eb10041307c88add397d2afa591acc090af90144e9b  Booleans-rules/vc/final-booleans-rules-and_intro.smt2
-14c6ae74e1c718349855717624482fe3959c9162bfbac5d5257466b36c1a3244  Booleans-rules/vcm-def-booleans-rules.eo
+27e0ff5fe6f8201c487ba599ceeb697e01382c3f0ef80b8ee35744edec881f1e  Booleans-rules/vcm-def-booleans-rules.eo
 e50408b791d15d47df02b27954bdeedb618a248f3095c524348c044fa343c920  Booleans-rules/vcmt-def-booleans-rules.eo
-22dadba91e56f24113f190af32617dd466303f4e15d000fc65b34526705a4ba4  max-code-point/eo.eo
-704d02b9f370af2ef5462c71b151c591c917dd9bf2b99369819c8033ef7dedd7  max-code-point/lean-max-code-point-defs.eo
-0615d948752fc63fcd0f22cfe12aed6e7658c7f0092121b39a253c2742f892cd  max-code-point/lean-max-code-point-desugar.eo
+b385e4cef101d5231ec0d99b28704600eac47e8bced2bef3a7867cb3ac638a0c  max-code-point/eo.eo
+ee2c767d29b25c45d328b7c16b027459ad84e10a98f2d856d8c726369db3c7f5  max-code-point/lean-max-code-point-defs.eo
+b74129aa9f8301a852f0c16ef7e2473a6a30f04f4b6ab3e7f063edfcd6bdb3c2  max-code-point/lean-max-code-point-desugar.eo
 e5ea251cecb001d425ceda3de41d4c767dd7d7efdbef83681cdda81597d4803e  max-code-point/lean-max-code-point-final.eo
 ab55b7444861c3f7f752a4346fd60717429f99b9cf8debe68ef3e098d65d65d4  max-code-point/lean-max-code-point-trim.eo
 b89ebe6fddcc49408f443f83ab77416bcb98422150ef6f5f06cd54adb1e1bef4  max-code-point/lean/Logos.lean
@@ -49,14 +49,14 @@ dae9e6e5ddeb9cc2a96e732a8b6bdc53e3df1d581cd3e1d105fb8fbffb57fca4  max-code-point
 fa1cdf04e55f4914f3d2688db86be2c4e39e6718b097076775f5972bc3da1975  max-code-point/lean/SmtValueOrder.lean
 be15c4b19aa859f67a57954c660b3dc3e47b8b33b4b2d71796a868afc0538068  max-code-point/lean/Spec.lean
 12c8cbe62870f5a133bd66722f344cf5582b3de31748ab8120113f23b73f7e40  max-code-point/sygus/final-max-code-point-str_code_point_inv.sy
-c888774e706b733eec8ccf76cf52f151df10b58aa54989b28b2358bc2f7ca7d5  max-code-point/trim-d-max-code-point.eo
+0b1e61d3110f58f95dd727cd56873bbcf87e8615b13e809c2554e78956d1e925  max-code-point/trim-d-max-code-point.eo
 14d2f12f21aa9b6b50a8be9358a8ea9371a31b6eb25de76806e1e14af6cc5bf4  max-code-point/trim-max-code-point.eo
 109394aeb995eef72351025432558952c068cbad57beb042330441881dbceba0  max-code-point/vc/final-max-code-point-str_code_point_inv.smt2
-1491834143f6ea6cccee0bb05aafc55b938aa355d2e3b96e87a99b7187a0a1d0  max-code-point/vcm-def-max-code-point.eo
+cf9facbfba3238f8ee68c66b056288e0ad177c61db2d43eae33dd53c14447e99  max-code-point/vcm-def-max-code-point.eo
 cbefa8c88453dded23f6b5161e0776a987b3b002135649ae0ff0a2f13ee7793c  max-code-point/vcmt-def-max-code-point.eo
-68985b2a9eea9b9886852477d4164296c8683974d6dd68b7900d148860f8f97c  nary-nil/eo.eo
-75157e1ec114a6876071a99389f22e915ede2ce47bfd01036508cd7e6d79a935  nary-nil/lean-nary-nil-defs.eo
-ba2897be4aaa667129a0cc154da08f9a00cd6886f222403e3cd5925480eb5f88  nary-nil/lean-nary-nil-desugar.eo
+01fd7689da424ebe8acbdff34544dd4fbb291c37e36db0e8bd92d5cff3798c79  nary-nil/eo.eo
+7cc7e4ad6114de26e1bcebf0a14cfe48d2d8d1fd23c76ea4f7bd7456152430a4  nary-nil/lean-nary-nil-defs.eo
+8ece9aa104a1f141c46d3919f44f23ac3b77f5dc91c3c652027a9b96263ba2c2  nary-nil/lean-nary-nil-desugar.eo
 f49511ede194b2b3fb236bac64b5270cebb2235be50fc05584cf36db5a30b21a  nary-nil/lean-nary-nil-final.eo
 eb43d78dec91fa0e22772cd6ee3b9c1a09bd3dae900e565e55e0f0c9c9fd2f5d  nary-nil/lean-nary-nil-trim.eo
 4bfb21c53cab586381aeb2df2eb925d0e90a82f06a7698c80257d3cd4afb2183  nary-nil/lean/Logos.lean
@@ -75,8 +75,8 @@ e4a605fad094d964d568e610b3686159240541d8cf5af6425f98fed448663f4a  nary-nil/lean/
 7fab20801d888d1b648a20cbb3420f0c9893c3a074d73e25a6fea22e0654c1f1  nary-nil/lean/SmtValueOrder.lean
 6c65beea8cb4ab208a69c21559377b24cf06c2e3f1e1b378c9c34b3f3d05baec  nary-nil/lean/Spec.lean
 d7006ea4a8137edbae24c019930f35d578cfb93825747f47529fe9e26ac30662  nary-nil/sygus/final-nary-nil-str_concat_lprefix.sy
-b1c2bc77e59d267dde31dceac939763060056b450ba4db7cd0cedc00fc20f1e6  nary-nil/trim-d-nary-nil.eo
+aea2bc06b68e4e8eeb0e2077f1f2656fb93d5787a1642d9cc31fbadc9ea3bf37  nary-nil/trim-d-nary-nil.eo
 1165630e3d0a7978fa988ead29fd7c14afe24adae21deb68083a32c3c75de601  nary-nil/trim-nary-nil.eo
 58ca7a4354cd98ddc9a05c27898ea74b688369db7ac2c34b88668ae496d43b2e  nary-nil/vc/final-nary-nil-str_concat_lprefix.smt2
-2fe4c4e395d27046c33175e81c4225325a27d1942d7cc5a762b080ab00924f2e  nary-nil/vcm-def-nary-nil.eo
+03b8cd27dcda3be36bd76c9e8002b94a8af88bd664817d56f84213ffc2400803  nary-nil/vcm-def-nary-nil.eo
 8efec244a718588f6db560a201f94265e1ff335194dfa5c649ded04c9a598715  nary-nil/vcmt-def-nary-nil.eo
