@@ -196,6 +196,7 @@ set(ethos_test_file_list
     fwd-decl-nground.eo
     require-proof-of-false.eo
     overload-define-lambda.eo
+    concat-width-max.eo
 )
 
 macro(ethos_test file)
@@ -251,6 +252,8 @@ foreach(file ${ethos_test_file_list})
   ethos_test(${file})
 endforeach()
 
+ethos_fail_test(concat-width-limit-fail.eo
+                "eo::concat of binaries whose widths add up to 4294967296")
 ethos_fail_test(parser-overflow-declare-sort.eo
                 "Numerals must fit into 32-bit unsigned integers")
 ethos_fail_test(check-sat-assuming-reference-fail.eo

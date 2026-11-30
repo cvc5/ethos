@@ -10,6 +10,7 @@
 
 #include "base/check.h"
 #include <iostream>
+#include <limits>
 
 namespace ethos {
 
@@ -293,6 +294,21 @@ Literal Literal::evaluate(Kind k, const std::vector<const Literal*>& args)
           {
             return Literal();
           }
+          if (k==Kind::EVAL_CONCAT)
+          {
+            // a width is an unsigned, which the sum must fit in
+            uint64_t width = 0;
+            for (const Literal* a : args)
+            {
+              width += a->d_bv.getSize();
+            }
+            if (width > std::numeric_limits<uint32_t>::max())
+            {
+              EO_FATAL() << "eo::concat of binaries whose widths add up to "
+                         << width << ", more than "
+                         << std::numeric_limits<uint32_t>::max();
+            }
+          }
           BitVector res = args[0]->d_bv;
           for (size_t i=1, nargs = args.size(); i<nargs; i++)
           {
@@ -314,6 +330,18 @@ Literal Literal::evaluate(Kind k, const std::vector<const Literal*>& args)
         {
           if (k==Kind::EVAL_CONCAT)
           {
+            // as for binaries, and as eo::extract takes
+            uint64_t length = 0;
+            for (const Literal* a : args)
+            {
+              length += a->d_str.size();
+            }
+            if (length > std::numeric_limits<uint32_t>::max())
+            {
+              EO_FATAL() << "eo::concat of strings whose lengths add up to "
+                         << length << ", more than "
+                         << std::numeric_limits<uint32_t>::max();
+            }
             String res = args[0]->d_str;
             for (size_t i=1, nargs=args.size(); i<nargs; i++)
             {
@@ -473,11 +501,17 @@ Literal Literal::evaluate(Kind k, const std::vector<const Literal*>& args)
           case Kind::STRING:
           {
             Integer dsize(args[0]->d_str.size());
+            // past the indices taken below, whatever the indices are
+            if (!dsize.fitsUnsignedInt())
+            {
+              EO_FATAL() << "eo::extract of a string longer than "
+                         << std::numeric_limits<uint32_t>::max()
+                         << " characters";
+            }
             if (i1.sgn()<0 || i2.sgn()<0 || i1>dsize || dsize.sgn()==0)
             {
               return Literal(String(""));
             }
-            Assert (i1.fitsUnsignedInt() && dsize.fitsUnsignedInt());
             uint32_t v1 = i1.toUnsignedInt();
             uint32_t vs = dsize.toUnsignedInt();
             uint32_t v2 = i2>=dsize ? vs-1 : i2.toUnsignedInt();

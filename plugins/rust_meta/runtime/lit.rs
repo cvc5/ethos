@@ -102,6 +102,40 @@ impl Lit {
         }
     }
 
+    /// Whether eo::concat's arguments are binaries, or strings, of one kind
+    /// whose widths, or lengths, add up past u32::MAX: the largest width a
+    /// binary has, and the longest string eo::extract takes.
+    pub fn concat_past_limit(args: &[Lit]) -> bool {
+        if args.is_empty() {
+            return false;
+        }
+        let ka = args[0].kind();
+        // at most 2 * u32::MAX, since it is tested after each addition
+        let mut total: u64 = 0;
+        let mut i = 0;
+        while i < args.len() {
+            if args[i].kind() != ka {
+                return false;
+            }
+            let n = match &args[i] {
+                Lit::Hex(b) | Lit::Binary(b) => b.size(),
+                Lit::Str(st) => {
+                    if st.len() > u32::MAX as usize {
+                        return true;
+                    }
+                    st.len() as u32
+                }
+                _ => return false,
+            };
+            total += u64::from(n);
+            if total > u64::from(u32::MAX) {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
     fn as_bv(&self) -> Option<&BitVec> {
         match self {
             Lit::Hex(b) | Lit::Binary(b) => Some(b),
@@ -573,6 +607,17 @@ impl Lit {
         }
     }
 
+    /// Whether eo::extract's first argument is a string longer than
+    /// u32::MAX code points, whose indices `evaluate_extract` does not take.
+    pub fn extract_past_limit(args: &[Lit]) -> bool {
+        if args.is_empty() {
+            return false;
+        }
+        match &args[0] {
+            Lit::Str(st) => st.len() > u32::MAX as usize,
+            _ => false,
+        }
+    }
     /// `(eo::extract s i1 i2)`: bits or characters `i1 ..= i2`.
     fn evaluate_extract(s: &Lit, i1: &Integer, i2: &Integer) -> Option<Lit> {
         match s {
