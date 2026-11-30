@@ -40,6 +40,11 @@ SmtMetaReduce::SmtMetaReduce(State& s, bool sygus)
       d_smSygus(s)
 {
   d_prefixToMetaKind["eo"] = MetaKind::EUNOIA;
+  // The layer carries the default maximum code point; this run's is the one
+  // its input was read with, see --max-code-point.
+  d_natives.replace("z_max_code_point",
+                    "Int " + std::to_string(String::defaultMaxCodePoint()),
+                    "Int " + std::to_string(String::maxCodePoint()));
 
   if (optionSmtMetaSygusGrammar())
   {
@@ -124,6 +129,13 @@ void SmtMetaReduce::printEmbAtomicTerm(const Expr& c,
   else if (k == Kind::BOOL_TYPE)
   {
     os << "eo.Bool";
+  }
+  else if (k == Kind::EVAL_MAX_CODE_POINT)
+  {
+    // the numeral that is the maximum code point, which is what the native
+    // layer says, see z_max_code_point in plugins/desugar/natives.eos
+    d_natives.use("z_max_code_point", d_scope);
+    os << "(eo.Numeral z_max_code_point)";
   }
   else
   {
@@ -473,8 +485,17 @@ bool SmtMetaReduce::printEmbTerm(const Expr& body,
     else if (ck == Kind::FUNCTION_TYPE)
     {
       Assert(recTerm.getNumChildren() == 2);
-      // use the final deep embedding
-      os << "(eo.Apply (eo.Apply eo.FunType ";
+      // use the final deep embedding, propagating stuckness as for
+      // applications above if the function type is evaluatable, e.g. if its
+      // return type is a program application.
+      if (!recTerm.isEvaluatable())
+      {
+        os << "(eo.Apply (eo.Apply eo.FunType ";
+      }
+      else
+      {
+        os << "($eo_mk_apply ($eo_mk_apply eo.FunType ";
+      }
       cparen[key]++;
       // proactively insert a parenthesis after the first argument based on
       // the curried apply above.

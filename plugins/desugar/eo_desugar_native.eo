@@ -602,7 +602,7 @@ $EO_UOP_DECLS$
   (
   (($eo_to_str ($eot_numeral n1))
     ($native_ite
-      ($native_and ($native_zleq $native_z_zero n1) ($native_zlt n1 $native_z_max_code))
+      ($native_and ($native_zleq $native_z_zero n1) ($native_zleq n1 $native_z_max_code_point))
       ($eot_string ($native_apply_1 "str.from_code" n1))
       $eot_stuck))
   (($eo_to_str ($eot_string s1)) ($eot_string s1))
@@ -795,11 +795,22 @@ $EO_UOP_DECLS$
   )
 )
 
+; Returns true if x is a variable, whatever its name. This is not defined
+; with $eo_typeof, which only types a variable whose name is a string.
+(program $eo_is_var_internal ((x $eo_Term) (s $eo_Term) (T $eo_Term))
+  :signature ($eo_Term) Bool
+  (
+  (($eo_is_var_internal ($eot_Var s T))  true)
+  (($eo_is_var_internal x)               false)
+  )
+)
+
 ; Returns true if x is a variable.
 ; define: $eo_is_var
 ; implements: eo::is_var
 (define $eo_is_var ((x $eo_Term))
-  ($eo_is_eq ($eo_var ($eo_nameof x) ($eo_typeof x)) x))
+  ($eot_bool ($native_and ($native_is_ok x)
+    ($native_teq ($eo_is_var_internal x) true))))
 
 ; forward declarations for literal type rules
 (program $eo_lit_type_Numeral ((T Type)) :signature (T) Type)
