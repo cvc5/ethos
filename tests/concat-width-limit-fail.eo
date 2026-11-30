@@ -1,0 +1,3 @@
+; eo::concat of binaries whose widths add up past 2^32 - 1 is an error,
+; not a binary whose width wraps around (cvc5/ethos#295).
+(declare-const a (eo::requires (eo::len (eo::concat (eo::to_bin 4294967295 0) (eo::to_bin 1 0))) 0 Bool))
