@@ -264,6 +264,8 @@ ethos_fail_test(concat-width-limit-fail.eo
                 "eo::concat of binaries whose widths add up to 4294967296")
 ethos_fail_test(parser-overflow-declare-sort.eo
                 "Numerals must fit into 32-bit unsigned integers")
+ethos_fail_test(declare-datatypes-dup-name-fail.eo
+                "Duplicate datatype name D in declare-datatypes block")
 ethos_fail_test(check-sat-assuming-reference-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-reset-assertions-fail.eo

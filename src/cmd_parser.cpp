@@ -338,6 +338,25 @@ bool CmdParser::parseNextCommand()
         std::string name = d_eparser.parseSymbol();
         dnames.push_back(name);
       }
+      // Reject a datatype block that declares the same name twice. The native
+      // checker treats each datatype as its own symbol, but the desugared
+      // semantics (plugins/desugar/eo_desugar_native.eo) look a datatype up in
+      // its block by name ($eo_dd_lookup), so a duplicate name makes the native
+      // checker and the desugared semantics disagree. SMT-LIB requires the
+      // sorts declared in a single declare-datatypes to be distinct.
+      {
+        std::unordered_set<std::string> seenNames;
+        for (const std::string& dn : dnames)
+        {
+          if (!seenNames.insert(dn).second)
+          {
+            std::stringstream ssn;
+            ssn << "Duplicate datatype name " << dn
+                << " in declare-datatypes block";
+            d_lex.parseError(ssn.str());
+          }
+        }
+      }
       if (!d_eparser.parseDatatypesDef(dnames, arities, dts, dtcons, ambCons))
       {
         d_lex.parseError("Failed to bind symbols for datatype definition");
