@@ -1,0 +1,1 @@
+(declare-datatypes ((D 0) (D 0)) (((a (s1 Bool))) ((b (s2 Bool) (s3 Bool)))))
