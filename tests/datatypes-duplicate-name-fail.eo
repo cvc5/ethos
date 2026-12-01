@@ -1,0 +1,2 @@
+; regression: the datatypes declared in one declare-datatypes must be distinct
+(declare-datatypes ((D 0) (D 0)) (((a (s1 Bool))) ((b (s2 Bool) (s3 Bool)))))
