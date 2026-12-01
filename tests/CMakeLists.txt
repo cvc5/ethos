@@ -260,6 +260,8 @@ ethos_fail_test(as-return-overload-fail.eo
                 "Encountered bad type for as")
 ethos_fail_test(as-return-non-ground-fail.eo
                 "Expected a ground type for as")
+ethos_fail_test(datatypes-duplicate-name-fail.eo
+                "Datatype D is declared more than once")
 ethos_fail_test(concat-width-limit-fail.eo
                 "eo::concat of binaries whose widths add up to 4294967296")
 ethos_fail_test(parser-overflow-declare-sort.eo
