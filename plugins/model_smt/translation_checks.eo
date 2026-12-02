@@ -1,0 +1,145 @@
+; The translation side conditions of a proof, i.e. what has to hold of a
+; checked proof, beyond its being a refutation, for its refutation to say
+; something of the SMT-LIB formula its assumptions translate to.
+;
+; It is a template: the eoc driver substitutes the cases it generates for the
+; `;$...$` placeholder below and splices the result where the desugar stage
+; left `include translation_checks`, which is after the checker, since what is
+; checked here is written over both the checker's commands and the model's
+; translation. See translation_checks in tools/eoc/driver.py.
+;
+; What a rule asks of its arguments is configuration: a proof rule of the
+; input's semantics says it with `:args`, e.g.
+;
+;   (define-rule chain_resolution :args (list list))
+;
+; which asks of the rule's first and second argument what
+; $eo_translatable_list says. A kind `k` written there is the program
+; $eo_translatable_k of this file, so a kind is added by adding a program here,
+; and every backend compiles it the way it compiles any other. A rule that says
+; nothing asks of each of its arguments that it has a translation.
+;
+; Everything is a $native_Bool, and a stuck result is read as false by whatever
+; reads it, which is the conservative answer: a side condition that could not
+; be decided does not hold.
+
+;;; What a single argument is asked, one program to a kind.
+
+; Whether an SMT-LIB type is one, i.e. not the type of what has no translation.
+(program $eo_translatable_smt_type ((T $smt_Type))
+  :signature ($smt_Type) $native_Bool
+  (
+  (($eo_translatable_smt_type $tsm_none) $native_false)
+  (($eo_translatable_smt_type T) $native_true)
+  )
+)
+
+; It translates to an SMT-LIB term that has a type.
+(program $eo_translatable_term ((T Type) (t T))
+  :signature (T) $native_Bool
+  (
+  (($eo_translatable_term t) ($eo_translatable_smt_type ($smtx_typeof ($eo_to_smt t))))
+  )
+)
+
+; It is an EO list each of whose elements is a `term`.
+(program $eo_translatable_list ((T Type) (t T) (U Type) (x U) (xs $eo_List))
+  :signature (T) $native_Bool
+  (
+  (($eo_translatable_list $eo_List_nil) $native_true)
+  (($eo_translatable_list ($eo_List_cons x xs))
+    ($native_and ($eo_translatable_term x) ($eo_translatable_list xs)))
+  (($eo_translatable_list t) $native_false)
+  )
+)
+
+; It is a type, and translates to a well-formed SMT-LIB type.
+(program $eo_translatable_type ((T Type) (t T))
+  :signature (T) $native_Bool
+  (
+  (($eo_translatable_type t) ($smtx_type_wf ($eo_to_smt_type t)))
+  )
+)
+
+; It is a `term` whose type is a well-formed SMT-LIB type. This is weaker than
+; `wf_elem` for a top-level function or regular expression type.
+(program $eo_translatable_wf_term ((T Type) (t T))
+  :signature (T) $native_Bool
+  (
+  (($eo_translatable_wf_term t)
+    ($native_and ($eo_translatable_term t)
+                 ($smtx_type_wf ($smtx_typeof ($eo_to_smt t)))))
+  )
+)
+
+; It is a term whose type may be the element of a container, i.e. of a set or
+; a sequence, as what set.singleton and seq.unit are applied to is. This rules
+; out types such as RegLan, which translate but cannot be an element.
+(program $eo_translatable_wf_elem ((T Type) (t T))
+  :signature (T) $native_Bool
+  (
+  (($eo_translatable_wf_elem t)
+    ($smtx_type_wf_component ($smtx_typeof ($eo_to_smt t))))
+  )
+)
+
+;;; What a command is asked.
+
+; Every argument of a list is a `term`, which is what a rule that says nothing
+; asks, and what is asked of the assumptions of a proof.
+(program $eo_translatable_args ((T Type) (a T) (as $eo_ArgList))
+  :signature ($eo_ArgList) $native_Bool
+  (
+  (($eo_translatable_args $emb_al.nil) $native_true)
+  (($eo_translatable_args ($emb_al.cons a as))
+    ($native_ite ($eo_translatable_term a) ($eo_translatable_args as) $native_false))
+  )
+)
+
+; What a rule asks of its arguments. A rule that says :args has two cases: the
+; arguments it says, one kind to each, and anything else, which fails, since
+; a proof that gives the rule a different number of arguments is not one the
+; kinds were said of.
+(program $eo_translatable_rule_args
+  ((r $eo_Rule) (args $eo_ArgList)
+   (T1 Type) (T2 Type) (T3 Type) (T4 Type) (T5 Type)
+   (T6 Type) (T7 Type) (T8 Type) (T9 Type) (T10 Type)
+   (a1 T1) (a2 T2) (a3 T3) (a4 T4) (a5 T5) (a6 T6) (a7 T7) (a8 T8) (a9 T9) (a10 T10))
+  :signature ($eo_Rule $eo_ArgList) $native_Bool
+  (
+;$EO_TRANSLATABLE_RULE_ARGS_CASES$
+  (($eo_translatable_rule_args r args) ($eo_translatable_args args))
+  )
+)
+
+; An assumption pushed by a proof is a `term`, and a step asks what its rule
+; does. Nothing else a command says reaches what the refutation concludes.
+(program $eo_translatable_cmd
+  ((F Bool) (r $eo_Rule) (args $eo_ArgList) (premises $eo_IndexList) (c $eo_Cmd))
+  :signature ($eo_Cmd) $native_Bool
+  (
+  (($eo_translatable_cmd ($emb_cmd.assume_push F)) ($eo_translatable_term F))
+  (($eo_translatable_cmd ($emb_cmd.step r args premises))
+    ($eo_translatable_rule_args r args))
+  (($eo_translatable_cmd c) $native_true)
+  )
+)
+
+(program $eo_translatable_cmd_list ((c $eo_Cmd) (cs $eo_CmdList))
+  :signature ($eo_CmdList) $native_Bool
+  (
+  (($eo_translatable_cmd_list $emb_cmdl.nil) $native_true)
+  (($eo_translatable_cmd_list ($emb_cmdl.cons c cs))
+    ($native_ite ($eo_translatable_cmd c) ($eo_translatable_cmd_list cs) $native_false))
+  )
+)
+
+;;; Main entry point, beside $eo_checker_is_refutation and over the same
+;;; arguments: the assumptions as and the commands cs of a proof.
+(program $eo_translatable_proof ((as $eo_ArgList) (cs $eo_CmdList))
+  :signature ($eo_ArgList $eo_CmdList) $native_Bool
+  (
+  (($eo_translatable_proof as cs)
+    ($native_ite ($eo_translatable_args as) ($eo_translatable_cmd_list cs) $native_false))
+  )
+)
