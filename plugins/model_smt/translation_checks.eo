@@ -22,11 +22,33 @@
 ; other. A rule whose arguments are all a `term` asks of each of its arguments,
 ; whatever their number, that it has a translation.
 ;
+; The driver reads this file as text (see translation_checks in
+; tools/eoc/driver.py), so what it reads is to be kept as it is written:
+;  - a kind is a program `(program $eo_translatable_<kind> ...` whose next line
+;    is `:signature (T) $native_Bool`;
+;  - $eo_translatable_rule_args declares its parameters as (a1 T1), (a2 T2),
+;    ..., and a rule may ask of as many arguments as there are of them;
+;  - its cases for each rule stand where `;$EO_TRANSLATABLE_RULE_ARGS_CASES$`
+;    is, before the default case.
+; It also reads, from the signature, the rules (`(declare-const $emb_r.<rule>
+; $eo_Rule)`) and what their types say (`; $eoc-rule-arg-kinds <rule>
+; <kind>...`), both of which the desugar stage writes; a signature that
+; declares rules and says no kinds of them is an error rather than one whose
+; rules ask only for terms.
+;
 ; Everything is a $native_Bool, and a stuck result is read as false by whatever
 ; reads it, which is the conservative answer: a side condition that could not
 ; be decided does not hold.
 
 ;;; What a single argument is asked, one program to a kind.
+;
+; A walk over a list is written so that its recursive call is the whole of its
+; case, a tail call, with what holds of the elements so far as an argument:
+; ($native_ite b x $native_false) is that and what holds of the next one, which
+; looks at the next one only when what came before holds. A backend can then
+; run it as a loop (rust-meta does, see tailCall in
+; plugins/rust_meta/rust_meta_reduce.cpp), so a proof's length is not a depth.
+; A stuck b stays stuck to the end, which reads as false.
 
 ; Whether an SMT-LIB type is one, i.e. not the type of what has no translation.
 (program $eo_translatable_smt_type ((T $smt_Type))
@@ -45,14 +67,23 @@
   )
 )
 
+; Whether b holds and t is an EO list each of whose elements is a `term`.
+(program $eo_translatable_list_from
+  ((b $native_Bool) (T Type) (t T) (U Type) (x U) (xs $eo_List))
+  :signature ($native_Bool T) $native_Bool
+  (
+  (($eo_translatable_list_from b $eo_List_nil) b)
+  (($eo_translatable_list_from b ($eo_List_cons x xs))
+    ($eo_translatable_list_from ($native_ite b ($eo_translatable_term x) $native_false) xs))
+  (($eo_translatable_list_from b t) $native_false)
+  )
+)
+
 ; It is an EO list each of whose elements is a `term`.
-(program $eo_translatable_list ((T Type) (t T) (U Type) (x U) (xs $eo_List))
+(program $eo_translatable_list ((T Type) (t T))
   :signature (T) $native_Bool
   (
-  (($eo_translatable_list $eo_List_nil) $native_true)
-  (($eo_translatable_list ($eo_List_cons x xs))
-    ($native_and ($eo_translatable_term x) ($eo_translatable_list xs)))
-  (($eo_translatable_list t) $native_false)
+  (($eo_translatable_list t) ($eo_translatable_list_from $native_true t))
   )
 )
 
@@ -88,14 +119,23 @@
 
 ;;; What a command is asked.
 
+; Whether b holds and every argument of a list is a `term`.
+(program $eo_translatable_args_from
+  ((b $native_Bool) (T Type) (a T) (as $eo_ArgList))
+  :signature ($native_Bool $eo_ArgList) $native_Bool
+  (
+  (($eo_translatable_args_from b $emb_al.nil) b)
+  (($eo_translatable_args_from b ($emb_al.cons a as))
+    ($eo_translatable_args_from ($native_ite b ($eo_translatable_term a) $native_false) as))
+  )
+)
+
 ; Every argument of a list is a `term`, which is what a rule whose arguments
 ; are all a `term` asks, and what is asked of the assumptions of a proof.
-(program $eo_translatable_args ((T Type) (a T) (as $eo_ArgList))
+(program $eo_translatable_args ((as $eo_ArgList))
   :signature ($eo_ArgList) $native_Bool
   (
-  (($eo_translatable_args $emb_al.nil) $native_true)
-  (($eo_translatable_args ($emb_al.cons a as))
-    ($native_ite ($eo_translatable_term a) ($eo_translatable_args as) $native_false))
+  (($eo_translatable_args as) ($eo_translatable_args_from $native_true as))
   )
 )
 
@@ -128,12 +168,21 @@
   )
 )
 
-(program $eo_translatable_cmd_list ((c $eo_Cmd) (cs $eo_CmdList))
+; Whether b holds and every command of a list is asked nothing it fails.
+(program $eo_translatable_cmd_list_from
+  ((b $native_Bool) (c $eo_Cmd) (cs $eo_CmdList))
+  :signature ($native_Bool $eo_CmdList) $native_Bool
+  (
+  (($eo_translatable_cmd_list_from b $emb_cmdl.nil) b)
+  (($eo_translatable_cmd_list_from b ($emb_cmdl.cons c cs))
+    ($eo_translatable_cmd_list_from ($native_ite b ($eo_translatable_cmd c) $native_false) cs))
+  )
+)
+
+(program $eo_translatable_cmd_list ((cs $eo_CmdList))
   :signature ($eo_CmdList) $native_Bool
   (
-  (($eo_translatable_cmd_list $emb_cmdl.nil) $native_true)
-  (($eo_translatable_cmd_list ($emb_cmdl.cons c cs))
-    ($native_ite ($eo_translatable_cmd c) ($eo_translatable_cmd_list cs) $native_false))
+  (($eo_translatable_cmd_list cs) ($eo_translatable_cmd_list_from $native_true cs))
   )
 )
 

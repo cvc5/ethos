@@ -274,9 +274,6 @@ def splice_matching_line(path: Path, needle: str, replacement_path: Path) -> Non
 TRANSLATION_CHECKS = REPO_ROOT / "plugins" / "model_smt" / "translation_checks.eo"
 TRANSLATION_CHECKS_NEEDLE = '(echo "include translation_checks")'
 TRANSLATION_CHECKS_MARK = ";$EO_TRANSLATABLE_RULE_ARGS_CASES$"
-# The most arguments a case of $eo_translatable_rule_args binds, which is how
-# many the template declares.
-TRANSLATION_CHECKS_MAX_ARGS = 10
 
 
 def translation_check_kinds(template: str) -> list[str]:
@@ -286,6 +283,20 @@ def translation_check_kinds(template: str) -> list[str]:
     return re.findall(
         r"^\(program \$eo_translatable_(\w+) [^\n]*\n\s*:signature \(T\) \$native_Bool",
         template, re.M)
+
+
+def translation_check_max_args(template: str) -> int:
+    """The most arguments a case of $eo_translatable_rule_args can bind: as
+    many as the template declares parameters a1, a2, ... of that program."""
+    program = re.search(r"^\(program \$eo_translatable_rule_args\b.*?:signature",
+                        template, re.M | re.S)
+    if program is None:
+        raise RuntimeError(
+            f"{TRANSLATION_CHECKS} defines no $eo_translatable_rule_args")
+    n = 0
+    while re.search(rf"\(a{n + 1} T{n + 1}\)", program.group(0)):
+        n += 1
+    return n
 
 
 def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
@@ -316,6 +327,7 @@ def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
     """
     template = TRANSLATION_CHECKS.read_text()
     kinds = translation_check_kinds(template)
+    max_args = translation_check_max_args(template)
     text = path.read_text()
     declared = set(re.findall(r"^\(declare-const \$emb_r\.(\S+) \$eo_Rule\)",
                               text, re.M))
@@ -323,6 +335,14 @@ def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
     inferred: dict[str, list[str]] = {
         m[0]: m[1].split() for m in re.findall(
             r"^; \$eoc-rule-arg-kinds (\S+)(.*)$", text, re.M)}
+    # Without them every rule would ask only for terms, which is conservative
+    # but not what the rules ask; a desugar stage that no longer writes them
+    # is to be noticed rather than fallen back on.
+    if declared and not inferred:
+        raise RuntimeError(
+            f"{report.rel(path)} declares proof rules but says nothing of "
+            f"what their arguments are (`; $eoc-rule-arg-kinds`, see "
+            f"finalizeRule in plugins/desugar/desugar_checker.cpp)")
     said: dict[str, list[str]] = {}
     for rule, asks in rule_args:
         name = rule.replace("-", "_")
@@ -348,10 +368,11 @@ def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
         asks = said.get(name, inferred.get(name))
         if name not in said and all(k == "term" for k in asks):
             continue
-        if len(asks) > TRANSLATION_CHECKS_MAX_ARGS:
+        if len(asks) > max_args:
             raise RuntimeError(
                 f"{name}: asks of {len(asks)} arguments; at most "
-                f"{TRANSLATION_CHECKS_MAX_ARGS} are supported")
+                f"{max_args} are supported, as many as "
+                f"$eo_translatable_rule_args declares in {TRANSLATION_CHECKS}")
         pattern = "$emb_al.nil"
         for i in reversed(range(len(asks))):
             pattern = f"($emb_al.cons a{i + 1} {pattern})"
@@ -961,8 +982,13 @@ class Pipeline:
         final_defs = structural
         if self.defs_file is not None:
             final_defs = self.stage_out_dir / f"rust-{stem}-final.eo"
+            # Its input may be a signature reduced to some rules, as when a
+            # checker is compiled for the signature `lean` trims to them, and
+            # nothing here says which: a rule :args names that the signature
+            # does not declare is one it has nothing to say of. The whole-
+            # signature Lean run is what says :args names no rule at all.
             self.model_smt(structural, final_defs, checks=True,
-                           whole_signature=True)
+                           whole_signature=False)
         generated = self.plugin_generated("rust_meta/checker")
         # The whole directory is copied below. A file that an earlier run
         # wrote and this one does not (another generator, a signature with

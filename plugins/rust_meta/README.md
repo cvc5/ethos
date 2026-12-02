@@ -263,6 +263,7 @@ also compare cached and uncached proof results. The shared DAG completes
 within a 1,000-call budget with caching and exhausts that budget without it.
 The CPC run also tests each argument kind, those the types say and those
 `:args` says, and an arity mismatch through the generated
-`$eo_translatable_rule_args`, and checks the
+`$eo_translatable_rule_args`, walks argument, command and EO lists far longer
+than its depth limit (they are loops), and checks the
 `arith_poly_norm` refutation of `(not (= x x))` for a real constant with
 caching enabled and disabled.
