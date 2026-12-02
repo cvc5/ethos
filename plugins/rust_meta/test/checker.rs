@@ -180,6 +180,13 @@ fn primitive_lists_preserve_order_and_multiplicity() {
         let op = n(&mut s, name, &[]);
         let tail = s.builtin(EvalOp::Cons, &[op, t, f]).unwrap();
         let xs = s.builtin(EvalOp::Cons, &[op, t, tail]).unwrap();
+        // `eo::cons` adds one application of the operator around the list.
+        let (inner, outer) = if name == "or" { (t, tail) } else { (tail, t) };
+        let head = s.apply(op, inner).unwrap();
+        assert_eq!(s.apply(head, outer), Ok(xs));
+        // and is stuck on what is not a list of the operator.
+        let stuck = s.stuck();
+        assert_eq!(s.builtin(EvalOp::Cons, &[op, t, t]), Ok(stuck));
         let length = s.builtin(EvalOp::ListLength, &[op, xs]).unwrap();
         let two = s.numeral(Integer::from(2u32)).unwrap();
         assert_eq!(length, two);
