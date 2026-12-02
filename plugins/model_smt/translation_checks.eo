@@ -8,16 +8,19 @@
 ; checked here is written over both the checker's commands and the model's
 ; translation. See translation_checks in tools/eoc/driver.py.
 ;
-; What a rule asks of its arguments is configuration: a proof rule of the
-; input's semantics says it with `:args`, e.g.
+; What a rule asks of an argument is first what the argument's type says, as
+; the rule declares it: an argument of type @List is a `list`, one of type Type
+; is a `type`, and anything else is a `term`, which the desugar stage writes
+; beside the rule. What no type says a proof rule of the input's semantics
+; says with `:args`, one kind to each argument, e.g.
 ;
-;   (define-rule chain_resolution :args (list list))
+;   (define-rule seq-nth-unit :args (wf_elem))
 ;
-; which asks of the rule's first and second argument what
-; $eo_translatable_list says. A kind `k` written there is the program
-; $eo_translatable_k of this file, so a kind is added by adding a program here,
-; and every backend compiles it the way it compiles any other. A rule that says
-; nothing asks of each of its arguments that it has a translation.
+; which asks of the rule's argument what $eo_translatable_wf_elem says. A kind
+; `k` is the program $eo_translatable_k of this file, so a kind is added by
+; adding a program here, and every backend compiles it the way it compiles any
+; other. A rule whose arguments are all a `term` asks of each of its arguments,
+; whatever their number, that it has a translation.
 ;
 ; Everything is a $native_Bool, and a stuck result is read as false by whatever
 ; reads it, which is the conservative answer: a side condition that could not
@@ -85,8 +88,8 @@
 
 ;;; What a command is asked.
 
-; Every argument of a list is a `term`, which is what a rule that says nothing
-; asks, and what is asked of the assumptions of a proof.
+; Every argument of a list is a `term`, which is what a rule whose arguments
+; are all a `term` asks, and what is asked of the assumptions of a proof.
 (program $eo_translatable_args ((T Type) (a T) (as $eo_ArgList))
   :signature ($eo_ArgList) $native_Bool
   (
@@ -96,10 +99,10 @@
   )
 )
 
-; What a rule asks of its arguments. A rule that says :args has two cases: the
-; arguments it says, one kind to each, and anything else, which fails, since
-; a proof that gives the rule a different number of arguments is not one the
-; kinds were said of.
+; What a rule asks of its arguments. A rule that asks more than a `term` of
+; some argument, by its type or by :args, has two cases: its arguments, one
+; kind to each, and anything else, which fails, since a proof that gives the
+; rule a different number of arguments is not one the kinds were said of.
 (program $eo_translatable_rule_args
   ((r $eo_Rule) (args $eo_ArgList)
    (T1 Type) (T2 Type) (T3 Type) (T4 Type) (T5 Type)

@@ -55,7 +55,8 @@ fn arithmetic_normalization_of_a_real_constant_proves_a_refutation() {
 
 // The translation side conditions are compiled from Eunoia, see
 // plugins/model_smt/translation_checks.eo; what a rule asks of its arguments
-// is what the CPC semantics says with `define-rule ... :args`.
+// is what their types say (`list` of an @List, `type` of a Type) or, for what
+// no type says, what the CPC semantics says with `define-rule ... :args`.
 fn translatable(s: &mut Store, rule: &str, args: &[Term]) -> bool {
     let r = n(s, rule, &[]);
     let args = list(s, "$emb_al.nil", "$emb_al.cons", args);
@@ -72,7 +73,7 @@ fn rule_arguments_are_asked_what_the_semantics_says() {
     let one = index(&mut s, 1);
     let x = n(&mut s, "$emb_UConst", &[zero, real]);
     let r = n(&mut s, "$emb_UConst", &[one, reglan]);
-    // A rule that says nothing asks that each argument have a translation,
+    // A rule whose arguments are all a term asks that each have a translation,
     // whatever their number.
     assert!(translatable(&mut s, "$emb_r.contra", &[]));
     assert!(translatable(&mut s, "$emb_r.contra", &[x, r]));
@@ -81,10 +82,11 @@ fn rule_arguments_are_asked_what_the_semantics_says() {
     // wf_elem: an element of a container, which a regular language cannot be.
     assert!(translatable(&mut s, "$emb_r.sets_choose_singleton", &[x]));
     assert!(!translatable(&mut s, "$emb_r.sets_choose_singleton", &[r]));
-    // A rule that says :args takes exactly as many arguments as it gives kinds.
+    // A rule with kinds takes exactly as many arguments as it has kinds.
     assert!(!translatable(&mut s, "$emb_r.sets_choose_singleton", &[]));
     assert!(!translatable(&mut s, "$emb_r.sets_choose_singleton", &[x, x]));
-    // list: an EO list of terms that each translate, and nothing else.
+    // list, which an argument of type @List is: an EO list of terms that each
+    // translate, and nothing else.
     let nil = n(&mut s, "$eo_List_nil", &[]);
     let cons = n(&mut s, "$eo_List_cons", &[]);
     let cx = s.apply(cons, x).unwrap();
@@ -95,7 +97,8 @@ fn rule_arguments_are_asked_what_the_semantics_says() {
     let cb = s.apply(cons, bad).unwrap();
     let bads = s.apply(cb, nil).unwrap();
     assert!(!translatable(&mut s, "$emb_r.instantiate", &[bads]));
-    // type: a type, translating to a well-formed one; a term is not one.
+    // type, which an argument of type Type is: a type, translating to a
+    // well-formed one; a term is not one.
     assert!(translatable(&mut s, "$emb_r.exists_string_length", &[real, x, x]));
     assert!(!translatable(&mut s, "$emb_r.exists_string_length", &[x, x, x]));
     // wf_term: a term of a well-formed type, which RegLan is at top level.

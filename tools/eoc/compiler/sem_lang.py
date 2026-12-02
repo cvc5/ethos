@@ -823,6 +823,11 @@ def rule_args(blocks):
   """What each proof rule that says :args asks of its arguments, as the name
   of the rule and the kinds it gives, one to an argument and in order.
 
+  It is for what the types of the rule's arguments do not say: those are
+  `list` of an @List and `type` of a Type without it, which the desugar stage
+  writes, and what is said here is taken over them (see translation_checks in
+  tools/eoc/driver.py).
+
   A kind is the name of a program of plugins/model_smt/translation_checks.eo
   rather than anything this compiler knows, so it is only checked to be a
   name here; the eoc driver says which there are when it compiles them into

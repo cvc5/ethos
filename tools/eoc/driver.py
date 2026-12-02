@@ -293,11 +293,22 @@ def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
     """Splice the translation side conditions of a proof into a signature.
 
     They are plugins/model_smt/translation_checks.eo, together with one pair
-    of cases of $eo_translatable_rule_args for each rule the input's semantics
-    says :args of (see rule_args in tools/eoc/compiler/sem_lang.py): what the
-    kinds it gives ask of its arguments, and false for any other number of
-    them. They stand where the desugar stage left `include translation_checks`,
-    after both the checker and the model, since they are over both.
+    of cases of $eo_translatable_rule_args for each rule that asks of some
+    argument more than that it be a `term`: what the kinds it asks ask of its
+    arguments, and false for any other number of them. They stand where the
+    desugar stage left `include translation_checks`, after both the checker
+    and the model, since they are over both.
+
+    What a rule asks of an argument is first what the argument's type says,
+    which the desugar stage writes beside the rule's declaration as
+    `; $eoc-rule-arg-kinds <rule> <kind>...`: an EO list is a `list`, a type
+    is a `type`, and anything else is a `term` (see finalizeRule in
+    plugins/desugar/desugar_checker.cpp). The input's semantics says otherwise
+    of a rule with :args (see rule_args in tools/eoc/compiler/sem_lang.py),
+    which is for what no type says, such as `wf_elem`, and gives one kind to
+    each of the rule's arguments. A rule whose arguments are all a `term` and
+    that the semantics says nothing of has no case: the default asks that
+    each argument, whatever their number, be one.
 
     A rule the signature does not declare has no case: a signature trimmed to
     other rules has nothing to say of it. Over a whole signature that is a
@@ -308,7 +319,11 @@ def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
     text = path.read_text()
     declared = set(re.findall(r"^\(declare-const \$emb_r\.(\S+) \$eo_Rule\)",
                               text, re.M))
-    cases: list[str] = []
+    # what each rule's arguments' types ask, in the order it is declared
+    inferred: dict[str, list[str]] = {
+        m[0]: m[1].split() for m in re.findall(
+            r"^; \$eoc-rule-arg-kinds (\S+)(.*)$", text, re.M)}
+    said: dict[str, list[str]] = {}
     for rule, asks in rule_args:
         name = rule.replace("-", "_")
         if name not in declared:
@@ -323,9 +338,19 @@ def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
                 f"{rule}: :args names {' '.join(unknown)}, which "
                 f"{TRANSLATION_CHECKS.relative_to(REPO_ROOT)} does not "
                 f"define; the kinds are {' '.join(kinds)}")
+        if name in inferred and len(asks) != len(inferred[name]):
+            raise RuntimeError(
+                f"{rule}: :args gives {len(asks)} kind(s), and the rule "
+                f"takes {len(inferred[name])} argument(s)")
+        said[name] = asks
+    cases: list[str] = []
+    for name in list(inferred) + [r for r in said if r not in inferred]:
+        asks = said.get(name, inferred.get(name))
+        if name not in said and all(k == "term" for k in asks):
+            continue
         if len(asks) > TRANSLATION_CHECKS_MAX_ARGS:
             raise RuntimeError(
-                f"{rule}: :args gives {len(asks)} kinds; at most "
+                f"{name}: asks of {len(asks)} arguments; at most "
                 f"{TRANSLATION_CHECKS_MAX_ARGS} are supported")
         pattern = "$emb_al.nil"
         for i in reversed(range(len(asks))):
@@ -333,7 +358,7 @@ def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
         body = f"($eo_translatable_{asks[-1]} a{len(asks)})"
         for i in reversed(range(len(asks) - 1)):
             body = f"($native_and ($eo_translatable_{asks[i]} a{i + 1}) {body})"
-        cases.append(f"  ; -- {rule}\n"
+        cases.append(f"  ; -- {name}\n"
                      f"  (($eo_translatable_rule_args $emb_r.{name} {pattern})\n"
                      f"    {body})\n"
                      f"  (($eo_translatable_rule_args $emb_r.{name} args) $native_false)\n")
