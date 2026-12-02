@@ -125,14 +125,44 @@ impl Store {
         let elems = vec![x; n as usize];
         self.list_build(f, &elems, nil)
     }
+    /// Where the applications of `f` in a list of `f` end: the walk of
+    /// `list_elements` without keeping the elements.
+    fn list_end(&self, f: Term, left: bool, list: Term) -> CheckResult<Term> {
+        let mut list = list;
+        let mut count: usize = 0;
+        let mut more = true;
+        while more {
+            match self.list_step(f, left, list, count)? {
+                Some((_, rest)) => {
+                    list = rest;
+                    count += 1;
+                }
+                None => more = false,
+            }
+        }
+        Ok(list)
+    }
+    /// Whether `list` is a list of `f`: whether its applications of `f`
+    /// end in a nil of `f`.
+    fn is_list_of(&mut self, f: Term, left: bool, list: Term) -> CheckResult<bool> {
+        let end = self.list_end(f, left, list)?;
+        let is_nil = generated::@$eo_is_list_nil@(self, f, end)?;
+        Ok(match self.boolean_value(is_nil, false)? {
+            Some(true) => true,
+            _ => false,
+        })
+    }
+    /// `eo::cons`: `x` before the elements of the list of `f` `list`. The
+    /// element that a list of `f` starts with is the argument of its
+    /// outermost application of `f` (the second for an operator that nests
+    /// to the left), so the result is one application of `f` more, and the
+    /// rest of `list` is not built again.
     fn list_cons_op(&mut self, f: Term, x: Term, list: Term) -> CheckResult<Term> {
-        let Some((tail, nil)) = self.list_parts(f, list)? else {
+        let left = self.is_left_assoc(f)?;
+        if !self.is_list_of(f, left, list)? {
             return Ok(self.stuck());
-        };
-        let mut elems = Vec::with_capacity(tail.len() + 1);
-        elems.push(x);
-        append_terms(&mut elems, &tail);
-        self.list_build(f, &elems, nil)
+        }
+        self.list_cons(f, left, x, list)
     }
     /// The elements of two lists of `f` that end in the same nil, with
     /// that nil; `None` if one is not a list or the ends differ.
