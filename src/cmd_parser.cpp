@@ -15,6 +15,7 @@
 
 #include "cmd_parser.h"
 
+#include <algorithm>
 #include <iostream>
 #include <ostream>
 #include "base/output.h"
@@ -322,6 +323,13 @@ bool CmdParser::parseNextCommand()
         {
           std::string name = d_eparser.parseSymbol();
           size_t arity = d_eparser.parseIntegerNumeral();
+          // the sorts declared in one block must be distinct, as in SMT-LIB
+          if (std::find(dnames.begin(), dnames.end(), name) != dnames.end())
+          {
+            d_lex.parseError("Datatype " + name
+                             + " is declared more than once in the same "
+                               "declare-datatypes");
+          }
           dnames.push_back(name);
           arities.push_back(arity);
           d_lex.eatToken(Token::RPAREN);
