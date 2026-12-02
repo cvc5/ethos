@@ -480,17 +480,6 @@ impl Store {
             _ => false,
         })
     }
-    /// The fields of `t` if it is built by the constructor `c`, as data.
-    pub(crate) fn node_fields(
-        &self,
-        t: Term,
-        c: Option<Constructor>,
-    ) -> CheckResult<Option<Vec<Term>>> {
-        Ok(match (self.view(t)?, c) {
-            (TermData::Node(d, fs), Some(c)) if d.code() == c.code() => Some(fs.clone()),
-            _ => None,
-        })
-    }
     /// Whether `t` is a variable (`$emb_Var`).
     fn is_variable(&self, t: Term) -> CheckResult<bool> {
         Ok(match self.view(t)? {
