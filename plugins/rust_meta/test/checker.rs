@@ -136,7 +136,7 @@ fn primitive_edge_cases_and_interning() {
 fn recognizers_return_booleans_including_on_stuck() {
     let mut s = Store::default();
     let ty = n(&mut s, "Real", &[]);
-    let name = s.literal(Lit::String(EoString::parse("x", false))).unwrap();
+    let name = s.literal(Lit::Str(EoString::parse("x", false))).unwrap();
     let variable = n(&mut s, "$emb_Var", &[name, ty]);
     let numeral = s.numeral(Integer::one()).unwrap();
     let rational = s
@@ -240,7 +240,7 @@ fn default_limits_check_deep_terms() {
     let yes = s.boolean(true).unwrap();
     let mut formula = s.boolean(false).unwrap();
     let or = n(&mut s, "or", &[]);
-    for _ in 0..15_000 {
+    for _ in 0..200_000 {
         let head = s.apply(or, yes).unwrap();
         formula = s.apply(head, formula).unwrap();
     }
@@ -258,7 +258,7 @@ fn default_limits_check_deep_terms() {
     // Going beyond the default still returns a recoverable resource error.
     // Start with uncached outer nodes so the earlier check cannot hide depth.
     let mut too_deep = formula;
-    for _ in 0..20_000 {
+    for _ in 0..400_000 {
         let head = s.apply(or, yes).unwrap();
         too_deep = s.apply(head, too_deep).unwrap();
     }
@@ -296,7 +296,7 @@ fn assumption_fold_preserves_guards_and_malformed_tails() {
     let invoke = generated::eo__24eo_5finvoke_5fassume_5flist;
     assert_eq!(invoke(&mut s, initial, empty), Ok(initial));
     let numeral = s.numeral(Integer::one()).unwrap();
-    let name = s.literal(Lit::String(EoString::parse("x", false))).unwrap();
+    let name = s.literal(Lit::Str(EoString::parse("x", false))).unwrap();
     let ty = n(&mut s, "$emb_Bool", &[]);
     let variable = n(&mut s, "$emb_Var", &[name, ty]);
     let bad_state = n(&mut s, "$emb_s.Stuck", &[]);
@@ -330,7 +330,7 @@ fn indexed_operators_have_the_logos_wrapper_view() {
         "extract"
     };
     let ty = n(&mut s, "Int", &[]);
-    let name_term = s.literal(Lit::String(EoString::parse("x", false))).unwrap();
+    let name_term = s.literal(Lit::Str(EoString::parse("x", false))).unwrap();
     let variable = n(&mut s, "$emb_Var", &[name_term, ty]);
     let zero = s.numeral(Integer::zero()).unwrap();
     let indexed = n(&mut s, name, &[variable, zero]);
@@ -346,7 +346,7 @@ fn indexed_operators_have_the_logos_wrapper_view() {
 fn program_keys_include_the_environment() {
     let mut s = Store::default();
     let ty = n(&mut s, "$emb_Bool", &[]);
-    let name = s.literal(Lit::String(EoString::parse("x", false))).unwrap();
+    let name = s.literal(Lit::Str(EoString::parse("x", false))).unwrap();
     let variable = n(&mut s, "$emb_Var", &[name, ty]);
     let empty = n(&mut s, "$eo_List_nil", &[]);
     let cons = n(&mut s, "$eo_List_cons", &[]);
@@ -368,6 +368,26 @@ fn program_keys_include_the_environment() {
         Ok(no)
     );
     assert_eq!(s.cache_stats().program_hits, hits + 1);
+}
+
+#[test]
+fn an_operator_with_a_stuck_index_is_stuck() {
+    let mut s = Store::default();
+    let yes = s.boolean(true).unwrap();
+    let no = s.boolean(false).unwrap();
+    let stuck = s.stuck();
+    let zero = s.numeral(Integer::zero()).unwrap();
+    let one = s.numeral(Integer::one()).unwrap();
+    // built strictly, as logos's __eo_mk_uop2 builds it
+    assert_eq!(n(&mut s, "test-index", &[stuck, zero]), stuck);
+    assert_eq!(n(&mut s, "test-index", &[zero, stuck]), stuck);
+    assert_eq!(n(&mut s, "test-index", &[stuck, stuck]), stuck);
+    let same = n(&mut s, "test-index", &[zero, zero]);
+    let differ = n(&mut s, "test-index", &[zero, one]);
+    assert_ne!(same, stuck);
+    // a repeated index is compared by handle equality
+    assert_eq!(generated::eo__24eo_5fprog_5findex_5fsame(&mut s, same), Ok(yes));
+    assert_eq!(generated::eo__24eo_5fprog_5findex_5fsame(&mut s, differ), Ok(no));
 }
 
 #[test]
@@ -496,4 +516,24 @@ fn mutual_recursion_is_memoized() {
         Ok(yes)
     );
     assert_eq!(s.cache_stats().program_hits, hits + 1);
+}
+
+#[test]
+fn max_code_point_is_the_generated_one() {
+    let mut s = Store::new(Limits::default());
+    let zero = s.numeral(Integer::zero()).unwrap();
+    let max = s.numeral(Integer::from(MAX_CODE_POINT)).unwrap();
+    let above = s.numeral(Integer::from(MAX_CODE_POINT + 1)).unwrap();
+    let yes = s.boolean(true).unwrap();
+    let no = s.boolean(false).unwrap();
+    assert_eq!(MAX_CODE_POINT, 0x2FFFF);
+    assert_eq!(
+        generated::eo__24eo_5fprog_5fmax_5fcode(&mut s, zero),
+        Ok(max)
+    );
+    assert_eq!(generated::eo__24eo_5fprog_5fcode_5fstr(&mut s, max), Ok(yes));
+    assert_eq!(
+        generated::eo__24eo_5fprog_5fcode_5fstr(&mut s, above),
+        Ok(no)
+    );
 }

@@ -3,6 +3,8 @@ This file contains a summary of important user-visible changes.
 ethos 0.2.6
 ===========
 
+- Adds the option `--max-code-point=X` to set the maximum code point of string characters, up to `0x10FFFF` (the full Unicode range), and the builtin constant `eo::max_code_point` denoting it. The default remains `0x2FFFF`, as in SMT-LIB. This impacts the evaluation of `eo::to_str` and which escape sequences in string literals are valid; when the maximum has 6 hexadecimal digits, escape sequences `\u{d5 d4 d3 d2 d1 d0}` with 6 digits are accepted.
+- A `define-fun` with parameters in a reference file is now by default the reference assertion `(forall (x1 ... xn) (= (f x1 ... xn) t))`. The new option `--reference-define-fun-ho` gives the previous higher-order equality `(= f (lambda (x1 ... xn) t))` instead. The option `--reference-define-fun` is removed.
 - An operator marked `:right-assoc` or `:left-assoc` applied to one argument is now a partial application, as documented, instead of the argument itself.
 - An `include` after a `reference` no longer disables the checks that assumptions are among the referenced assertions.
 - `(reset)` is no longer permitted in signature (`*.eo`) files. It no longer removes the builtin symbols, and now forgets the included files and the reference, so that both can be given again.
@@ -14,6 +16,8 @@ ethos 0.2.6
 - A quoted parameter `(eo::quote x)` in a program signature must now agree with the binding of `x` from the types of earlier arguments.
 - Hexadecimal literals are printed with their leading zeros, and in binary if their width is not a positive multiple of 4, e.g. the result of `eo::extract`.
 - Missing input, include and reference files, and directories given as such files, are now reported as errors on all platforms.
+- The SMT-LIB syntax `as` can now annotate the return type of symbols that are not ambiguous, following SMT-LIB 2.6 qualified identifiers, e.g. `(as c T)` and `((as f T) t1 ... tn)`. If the symbol is overloaded, the annotation chooses the overload. In this case, the type `T` must be ground.
+- The datatypes declared in one `declare-datatypes` must have distinct names, following SMT-LIB.
 - Fixes crashes on builtin operators applied to too few arguments, and on several malformed literals and inputs.
 - Fixes a bug where deleting a term could remove other live terms from the term table, so that syntactically equal terms were treated as distinct.
 

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <string>
 
@@ -44,6 +45,11 @@ LeanMetaReduce::LeanMetaReduce(State& s,
                 "--",
                 "SmtEval")
 {
+  // The layer carries the default maximum code point; this run's is the one
+  // its input was read with, see --max-code-point.
+  d_natives.replace("native_z_max_code_point",
+                    ":= " + std::to_string(String::defaultMaxCodePoint()),
+                    ":= " + std::to_string(String::maxCodePoint()));
   d_typeToMetaKind["$eo_Term"] = MetaKind::EUNOIA;
   d_typeToMetaKind["$eo_Proof"] = MetaKind::PROOF;
   d_typeToMetaKind["$eo_Rule"] = MetaKind::CHECKER_RULE;
@@ -170,7 +176,11 @@ void LeanMetaReduce::readTerminationClauses(const std::string& path)
     if (line.compare(0, 2, "--") == 0)
     {
       take();
-      if (line.compare(0, 4, "-- $") == 0)
+      if (line.compare(0, 11, "-- ordered ") == 0)
+      {
+        d_ordered.insert(line.substr(11));
+      }
+      else if (line.compare(0, 4, "-- $") == 0)
       {
         std::stringstream ls(line.substr(3));
         std::string name;
@@ -345,6 +355,12 @@ void LeanMetaReduce::printEmbAtomicTerm(const Expr& c, std::ostream& os)
   else if (k == Kind::BOOL_TYPE)
   {
     os << "Term.Bool";
+  }
+  else if (k == Kind::EVAL_MAX_CODE_POINT)
+  {
+    // the numeral that is the maximum code point, which is what the native
+    // layer says, see z_max_code_point in plugins/desugar/natives.eos
+    os << "(Term.Numeral native_z_max_code_point)";
   }
   else
   {
@@ -652,16 +668,44 @@ void LeanMetaReduce::printEmbTermInternal(
       }
       else
       {
-        // all other operators print as applications
-        os << "(";
-        cparen[key]++;
+        std::string hname;
+        size_t uarity = 0;
+        if (recTerm.isEvaluatable() && recTerm[0].getKind() == Kind::CONST
+            && getMetaKind(d_state, recTerm[0], hname) == MetaKind::EUNOIA
+            && hname != "$eo_pf" && isAtomicEo(recTerm[0], hname, uarity)
+            && uarity > 0)
+        {
+          // an operator with indices that may be stuck: built strictly, so
+          // that a stuck index gives the stuck term, as for applications
+          // above (not $eo_pf, which prints as Proof.pf, see
+          // printEmbAtomicTerm)
+          os << "(__eo_mk_uop" << uarity << " UserOp" << uarity << "."
+             << cleanSmtId(hname) << " ";
+          cparen[key]++;
+          cstart = 1;
+        }
+        else
+        {
+          // all other operators print as applications
+          os << "(";
+          cparen[key]++;
+        }
       }
     }
     else if (ck == Kind::FUNCTION_TYPE)
     {
       Assert(recTerm.getNumChildren() == 2);
-      // use the final deep embedding
-      os << "(Term.Apply (Term.Apply Term.FunType ";
+      // use the final deep embedding, propagating stuckness as for
+      // applications above if the function type is evaluatable, e.g. if its
+      // return type is a program application.
+      if (!recTerm.isEvaluatable())
+      {
+        os << "(Term.Apply (Term.Apply Term.FunType ";
+      }
+      else
+      {
+        os << "(__eo_mk_apply (__eo_mk_apply Term.FunType ";
+      }
       cparen[key]++;
       // proactively insert a parenthesis after the first argument based on
       // the curried apply above.
@@ -684,7 +728,8 @@ void LeanMetaReduce::printEmbTermInternal(
     }
     else if (ck == Kind::VARIABLE)
     {
-      os << "(Term.Var ";
+      // strict where a part may be stuck, as for applications above
+      os << (recTerm.isEvaluatable() ? "(__eo_mk_var " : "(Term.Var ");
       cparen[key]++;
     }
     else
@@ -716,6 +761,7 @@ void LeanMetaReduce::defineProgram(const Expr& v, const Expr& prog)
   {
     return;
   }
+  d_rawProgs.emplace_back(v, prog);
   // must linearize the patterns
   std::vector<std::pair<Expr, Expr>> linProgs =
       LinearPattern::linearize(d_state, v, prog);
@@ -736,6 +782,108 @@ void LeanMetaReduce::finalizePrograms()
     bool isDefine = (d_progIsDefine.find(prog) != d_progIsDefine.end());
     Expr def = d_progToDef[prog];
     finalizeProgram(prog, def, isDefine);
+  }
+  for (const std::pair<Expr, Expr>& p : d_rawProgs)
+  {
+    printCaseDefs(p.first, p.second);
+  }
+}
+
+void LeanMetaReduce::printCaseDefs(const Expr& v, const Expr& prog)
+{
+  std::string vname = getName(v);
+  // what finalizeProgram writes no definition for has no cases here either
+  if (prog.getKind() != Kind::PROGRAM || vname == "$eo_ite"
+      || vname == "$eo_hash" || vname.compare(0, 9, "$eo_model") == 0
+      || vname == "$smtx_model_eval")
+  {
+    return;
+  }
+  Expr vt = v.getType();
+  size_t nargs = vt.getNumChildren();
+  bool isCheckerDef = false;
+  MetaKind last = MetaKind::NONE;
+  for (size_t j = 0; j < nargs; j++)
+  {
+    last = getTypeMetaKind(vt[j]);
+    isCheckerDef |= isCheckerMetaKind(last);
+  }
+  MetaKind tmk = (!isCheckerDef && isSmtMetaKind(last)) ? MetaKind::SMT_TYPE
+                                                        : MetaKind::EUNOIA;
+  // A native that a case names is named from the module its program is
+  // in, as finalizeProgram decides it, so that writing the cases changes
+  // nothing of where the native layer comes out.
+  const std::ostream* home = &d_defsTotal;
+  if (isCheckerDef)
+  {
+    home = &d_eoChecker;
+  }
+  else if (isSmtMetaKind(last))
+  {
+    home = namesModelType(vt) ? &d_smtDefs : &d_smtTypingDefs;
+  }
+  if (vname.compare(0, 10, "$eo_to_smt") == 0)
+  {
+    home = &d_eoIsObjDefs;
+  }
+  d_scope = scopeOf(home);
+  std::stringstream sig;
+  for (size_t i = 1; i < nargs; i++)
+  {
+    printMetaType(vt[i - 1], sig, tmk);
+    sig << " -> ";
+  }
+  sig << "Option (";
+  printMetaType(vt[nargs - 1], sig, tmk);
+  sig << ")";
+  for (size_t i = 0, ncases = prog.getNumChildren(); i < ncases; i++)
+  {
+    std::vector<Expr> conds;
+    Expr hd = LinearPattern::linearizeCase(d_state, prog[i][0], conds);
+    std::stringstream ret;
+    printEmbTerm(prog[i][1], ret, tmk);
+    d_caseDefs << "def " << cleanId(vname) << ".case_" << i << " : "
+               << sig.str();
+    if (nargs == 1)
+    {
+      d_caseDefs << " :=" << std::endl
+                 << "  some (" << ret.str() << ")" << std::endl
+                 << std::endl;
+      continue;
+    }
+    d_caseDefs << std::endl << "  | ";
+    bool general = true;
+    for (size_t j = 1; j < nargs; j++)
+    {
+      d_caseDefs << (j > 1 ? ", " : "");
+      printEmbTerm(hd[j], d_caseDefs, tmk, false);
+      general = general && hd[j].getKind() == Kind::PARAM;
+    }
+    d_caseDefs << " => ";
+    for (const Expr& c : conds)
+    {
+      d_caseDefs << "if ";
+      printEmbTerm(c[0], d_caseDefs, tmk, false);
+      d_caseDefs << " = ";
+      printEmbTerm(c[1], d_caseDefs, tmk, false);
+      d_caseDefs << " then ";
+    }
+    d_caseDefs << "some (" << ret.str() << ")";
+    for (size_t k = 0; k < conds.size(); k++)
+    {
+      d_caseDefs << " else none";
+    }
+    d_caseDefs << std::endl;
+    if (!general)
+    {
+      d_caseDefs << "  | ";
+      for (size_t j = 1; j < nargs; j++)
+      {
+        d_caseDefs << (j > 1 ? ", _" : "_");
+      }
+      d_caseDefs << " => none" << std::endl;
+    }
+    d_caseDefs << std::endl;
   }
 }
 
@@ -1175,6 +1323,126 @@ void LeanMetaReduce::define(const std::string& name, const Expr& e)
   }
 }
 
+void LeanMetaReduce::recordEmbedCtor(const Expr& e,
+                                     const std::string& sname,
+                                     const std::string& cnamek,
+                                     const std::string& cname,
+                                     MetaKind tk)
+{
+  if (tk == MetaKind::SMT_BUILTIN || tk == MetaKind::PROOF
+      || tk == MetaKind::NONE)
+  {
+    return;
+  }
+  Expr c = e;
+  Expr ct = d_tc.getType(c);
+  EmbedCtor rec;
+  rec.sname = sname;
+  rec.cname = cname;
+  size_t uarity = 0;
+  if (tk == MetaKind::EUNOIA && isAtomicEo(c, cnamek, uarity))
+  {
+    rec.userOp = true;
+    rec.type = "UserOp";
+    if (uarity > 0)
+    {
+      rec.unsupported = "an indexed user operator";
+    }
+    d_embedCtors.push_back(rec);
+    return;
+  }
+  if (tk == MetaKind::SMT && isAtomicSmt(c, cnamek))
+  {
+    rec.type = "SmtTerm";
+    rec.unsupported = "an SMT theory operator";
+    d_embedCtors.push_back(rec);
+    return;
+  }
+  Attr attr = d_state.getAttributeKind(e.getValue());
+  Expr ret = ct;
+  size_t n = 0;
+  if (attr == Attr::OPAQUE && ct.getKind() == Kind::FUNCTION_TYPE)
+  {
+    n = ct.getNumChildren() - 1;
+    ret = ct[n];
+  }
+  std::stringstream rs;
+  if (!printMetaTypeKind(tk, rs))
+  {
+    rs.str("");
+    if (!printMetaType(ret, rs, tk))
+    {
+      return;
+    }
+  }
+  rec.type = rs.str();
+  for (size_t i = 0; i < n; i++)
+  {
+    Expr typ = ct[i];
+    if (ct[i].getKind() == Kind::QUOTE_TYPE)
+    {
+      Expr targ = ct[i][0];
+      typ = d_tc.getType(targ);
+    }
+    std::stringstream fs;
+    if (!printMetaType(typ, fs, tk))
+    {
+      fs << "Term";
+    }
+    rec.fields.push_back(fs.str());
+  }
+  d_embedCtors.push_back(rec);
+}
+
+namespace {
+/** `text` as a JSON string. */
+std::string jsonString(const std::string& text)
+{
+  std::ostringstream out;
+  out << '"';
+  for (unsigned char c : text)
+  {
+    if (c == '"' || c == '\\')
+    {
+      out << '\\' << c;
+    }
+    else if (c < 0x20)
+    {
+      out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+          << unsigned(c) << std::dec;
+    }
+    else
+    {
+      out << c;
+    }
+  }
+  out << '"';
+  return out.str();
+}
+}  // namespace
+
+std::string LeanMetaReduce::printEmbeddingTable() const
+{
+  // version 1 of the table: see the header
+  std::ostringstream o;
+  o << "{\n  \"version\": 1,\n  \"constructors\": [";
+  for (size_t i = 0; i < d_embedCtors.size(); ++i)
+  {
+    const EmbedCtor& c = d_embedCtors[i];
+    o << (i == 0 ? "\n" : ",\n") << "    {\"eo\": " << jsonString(c.sname)
+      << ", \"lean\": " << jsonString(c.cname)
+      << ", \"type\": " << jsonString(c.type) << ", \"fields\": [";
+    for (size_t j = 0; j < c.fields.size(); ++j)
+    {
+      o << (j == 0 ? "" : ", ") << jsonString(c.fields[j]);
+    }
+    o << "], \"user_op\": " << (c.userOp ? "true" : "false")
+      << ", \"unsupported\": " << jsonString(c.unsupported) << "}";
+  }
+  o << "\n  ]\n}\n";
+  return o.str();
+}
+
 void LeanMetaReduce::finalizeDecl(const Expr& e)
 {
   // A declaration is a case of the datatypes of the embedding, and those stand
@@ -1192,6 +1460,19 @@ void LeanMetaReduce::finalizeDecl(const Expr& e)
   std::string sname = ss.str();
   if (sname == "$eo_pf")
   {
+    // the proof of a formula: a node over it, written by hand in the
+    // templates (Proof.pf); Proof.Stuck is the stuck term
+    EmbedCtor pf;
+    pf.sname = sname;
+    pf.cname = "pf";
+    pf.type = "Proof";
+    pf.fields = {"Term"};
+    d_embedCtors.push_back(pf);
+    EmbedCtor stuck;
+    stuck.sname = "$emb_Stuck";
+    stuck.cname = "Stuck";
+    stuck.type = "Proof";
+    d_embedCtors.push_back(stuck);
     return;
   }
   std::stringstream* out = nullptr;
@@ -1201,6 +1482,7 @@ void LeanMetaReduce::finalizeDecl(const Expr& e)
   // `$eoo_` names carry the overload identity. Keep them mangled so distinct
   // operators such as unary and binary `-` remain distinct Lean constructors.
   std::string cname = cleanSmtId(cnamek);
+  recordEmbedCtor(e, sname, cnamek, cname, tk);
   if (tk == MetaKind::EUNOIA)
   {
     out = &d_embedTermDt;
@@ -1317,36 +1599,23 @@ void LeanMetaReduce::finalizeDecl(const Expr& e)
     //(*out) << "; Printing datatype argument type " << typ << " gives \"" <<
     // sst.str() << "\" " << termKindToString(tk) << std::endl;
   }
-  if (!embedName.empty())
+  std::string dtName = embedName;
+  if (dtName.empty())
   {
-    (*out) << embedName;
+    std::stringstream ssk;
+    printMetaTypeKind(tk, ssk);
+    dtName = ssk.str();
   }
-  else
-  {
-    printMetaTypeKind(tk, *out);
-  }
-  (*out) << std::endl;
+  (*out) << dtName << std::endl;
   if (tk == MetaKind::EUNOIA)
   {
     d_termCons.emplace_back(cname, argTypes);
   }
   // the ordering key methods are generated in lockstep with the datatypes they
   // order, so that the tag of a constructor is its index in the datatype.
-  if (!embedName.empty())
+  if (d_ordered.find(dtName) != d_ordered.end())
   {
-    printOrderKeyCase(cname, argTypes, d_embedNcons[embedName],
-                      d_embedKey[embedName]);
-    d_embedNcons[embedName]++;
-  }
-  else if (tk == MetaKind::SMT_TYPE)
-  {
-    printOrderKeyCase(cname, argTypes, d_smtTypeNcons, d_smtTypeKey);
-    d_smtTypeNcons++;
-  }
-  else if (tk == MetaKind::SMT_VALUE)
-  {
-    printOrderKeyCase(cname, argTypes, d_smtValueNcons, d_smtValueKey);
-    d_smtValueNcons++;
+    printOrderKeyCase(cname, argTypes, d_keyNcons[dtName]++, d_key[dtName]);
   }
 }
 
@@ -1362,14 +1631,8 @@ std::string LeanMetaReduce::getOrderKeyMethod(const std::string& t)
   // Smt or native_ prefix, lowercase the first letter and append Key, e.g.
   // SmtDatatypeDecl is ordered by datatypeDeclKey and native_Int by intKey.
   // The methods for the types that are not generated are given by the
-  // lean_meta_smt_value_order.lean template.
-  // An identifier a model chooses is a real number, see SmtReal, and is ordered
-  // as one.
-  if (t == "ModelId")
-  {
-    return "realKey";
-  }
-  std::string base;
+  // lean_meta_smt_value_order.lean template, e.g. modelIdKey for ModelId.
+  std::string base = t;
   if (t.compare(0, 3, "Smt") == 0)
   {
     base = t.substr(3);
@@ -1377,10 +1640,6 @@ std::string LeanMetaReduce::getOrderKeyMethod(const std::string& t)
   else if (t.compare(0, 7, "native_") == 0)
   {
     base = t.substr(7);
-  }
-  if (base.empty())
-  {
-    return std::string();
   }
   base[0] = std::tolower(static_cast<unsigned char>(base[0]));
   return base + "Key";
@@ -1395,17 +1654,6 @@ void LeanMetaReduce::printOrderKeyCase(const std::string& cname,
   for (size_t i = 0, nargs = argTypes.size(); i < nargs; i++)
   {
     std::string method = getOrderKeyMethod(argTypes[i]);
-    if (method.empty())
-    {
-      // An argument whose type does not follow the naming convention, so that
-      // we cannot name its key method. This does not happen for the value and
-      // type datatypes; warn rather than silently emit Lean that will not
-      // compile.
-      Warning() << "Lean value order: constructor " << cname
-                << " has argument of type " << argTypes[i]
-                << ", which does not name an ordering key method" << std::endl;
-      method = "natKey";
-    }
     if (i > 0)
     {
       keys << ", ";
@@ -1459,6 +1707,55 @@ std::string LeanMetaReduce::printTheoryOpDefs() const
          << "deriving Repr, DecidableEq, Inhabited";
   }
   return defs.str();
+}
+
+std::string LeanMetaReduce::printStrictBuilders() const
+{
+  std::stringstream os;
+  os << "/- Building a term with a stuck part gives the stuck term, as"
+     << std::endl
+     << "__eo_mk_apply does for an application: an operator's indices, a"
+     << std::endl
+     << "variable's name and type. -/" << std::endl;
+  for (size_t n = 1; n <= s_maxIndexArity; n++)
+  {
+    if (d_embedTOpDt[n].str().empty())
+    {
+      continue;
+    }
+    std::string ty = "UserOp" + std::to_string(n);
+    os << "def __eo_mk_uop" << n << " : " << ty;
+    for (size_t i = 0; i < n; i++)
+    {
+      os << " -> Term";
+    }
+    os << " -> Term" << std::endl;
+    for (size_t i = 0; i < n; i++)
+    {
+      os << "  | _";
+      for (size_t j = 0; j < n; j++)
+      {
+        os << ", " << (i == j ? "Term.Stuck" : "_");
+      }
+      os << " => Term.Stuck" << std::endl;
+    }
+    os << "  | op";
+    for (size_t i = 0; i < n; i++)
+    {
+      os << ", x" << (i + 1);
+    }
+    os << " => Term.UOp" << n << " op";
+    for (size_t i = 0; i < n; i++)
+    {
+      os << " x" << (i + 1);
+    }
+    os << std::endl << std::endl;
+  }
+  os << "def __eo_mk_var : Term -> Term -> Term" << std::endl
+     << "  | Term.Stuck, _ => Term.Stuck" << std::endl
+     << "  | _, Term.Stuck => Term.Stuck" << std::endl
+     << "  | s, T => Term.Var s T" << std::endl;
+  return os.str();
 }
 
 std::string LeanMetaReduce::printUserOpCmps() const
@@ -1581,6 +1878,7 @@ void LeanMetaReduce::finalizeChecker()
       emitResourceFile("plugins/lean_meta/lean_meta_checker.lean",
                        "plugins/lean_meta/lean_meta_checker_gen.lean",
                        {{"$NATIVE_DEFS$", d_natives.defs("Eo")},
+                        {"$LEAN_EO_MK_STRICT$", printStrictBuilders()},
                         {"$LEAN_DEFS$", d_defs.str()},
                         {"$LEAN_DEFS_TOTAL$", d_defsTotal.str()},
                         {"$LEAN_CHECKER_RULE_DEF$", d_ruleDt.str()},
@@ -2003,12 +2301,12 @@ void LeanMetaReduce::finalizeParseDefs(const std::set<std::string>& opNames,
   }
 }
 
-std::string LeanMetaReduce::printEmbedKeys() const
+std::string LeanMetaReduce::printKeys() const
 {
   // The ordering key of each, named as getOrderKeyMethod names one and
-  // standing in the mutual block with the keys of the type and the value.
+  // standing in one mutual block.
   std::stringstream keys;
-  for (const std::pair<const std::string, std::stringstream>& dt : d_embedKey)
+  for (const std::pair<const std::string, std::stringstream>& dt : d_key)
   {
     keys << "@[expose] def " << getOrderKeyMethod(dt.first) << " : "
          << dt.first << " -> Key" << std::endl
@@ -2081,8 +2379,8 @@ std::string LeanMetaReduce::printEmbedDatatypes(bool syntax) const
          << "inductive " << dt.first << " : Type where" << std::endl
          << dt.second.str()
          // What holds a value holds a real, whose equality is classical and
-         // which has neither a Repr nor an Ord.
-         << (syntax ? "deriving Repr, DecidableEq, Inhabited, Ord"
+         // which has no Repr.
+         << (syntax ? "deriving Repr, DecidableEq, Inhabited"
                     : "deriving DecidableEq, Inhabited")
          << std::endl
          << std::endl;
@@ -2124,9 +2422,7 @@ void LeanMetaReduce::finalizeSmtModel()
   const std::string outPathOrder =
       emitResourceFile("plugins/lean_meta/lean_meta_smt_value_order.lean",
                        "plugins/lean_meta/lean_meta_smt_value_order_gen.lean",
-                       {{"$LEAN_SMT_TYPE_KEY$", d_smtTypeKey.str()},
-                        {"$LEAN_SMT_VALUE_KEY$", d_smtValueKey.str()},
-                        {"$LEAN_SMT_EMBED_KEY$", printEmbedKeys()}});
+                       {{"$LEAN_SMT_KEYS$", printKeys()}});
   Trace("lean-meta") << "Write lean-order " << outPathOrder << std::endl;
   const std::string outPath =
       emitResourceFile("plugins/lean_meta/lean_meta_smt_model.lean",
@@ -2157,6 +2453,18 @@ void LeanMetaReduce::finalizeSpec()
                        "plugins/lean_meta/lean_meta_spec_gen.lean",
                        {});
   Trace("lean-meta") << "Write lean-defs " << outPath << std::endl;
+  emitResourceFile("plugins/lean_meta/lean_meta_case_defs.lean",
+                   "plugins/lean_meta/lean_meta_case_defs_gen.lean",
+                   {{"$LEAN_CASE_DEFS$", d_caseDefs.str()}});
+  // the constructors of the embedding, as data for a consumer that relates
+  // a backend's representation of the checker's values to this Lean
+  std::string tablePath =
+      getOutputPath("plugins/lean_meta/lean_meta_embedding_gen.json");
+  std::ofstream table(tablePath);
+  if (!table || !(table << printEmbeddingTable()))
+  {
+    EO_FATAL() << "lean-meta: cannot write " << tablePath;
+  }
 }
 
 void LeanMetaReduce::finalizeLemmas()

@@ -1,17 +1,18 @@
-/// The Logos verdict, including its translation side conditions. Returning
-/// Correct is an executable result; formal Rust refinement remains separate.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    Correct,
-    Incorrect,
-    Incomplete,
-}
-
+// The entry points of checking, to be called on the checker's stack (see
+// front.rs): they call generated functions, and nothing generated calls
+// them, so the generator puts them after all the generated functions.
 impl Store {
-    pub fn check_proof(&mut self, assumptions: Term, commands: Term) -> CheckResult<Verdict> {
-        with_checker_stack(|| self.check_proof_inner(assumptions, commands))
+    /// Check the entire proof state machine, including typing, assumptions,
+    /// step-pop, premise lookup and the final closed refutation test. To be
+    /// called on the checker's stack: see `Store::check_refutation`.
+    pub(crate) fn check_refutation_inner(&mut self, assumptions: Term, commands: Term) -> CheckResult<bool> {
+        self.calls = 0;
+        let answer = generated::@$eo_checker_is_refutation@(self, assumptions, commands)?;
+        self.is_native_true(answer)
     }
-    fn check_proof_inner(&mut self, assumptions: Term, commands: Term) -> CheckResult<Verdict> {
+    /// The verdict on a proof. To be called on the checker's stack: see
+    /// `Store::check_proof`.
+    pub(crate) fn check_proof_inner(&mut self, assumptions: Term, commands: Term) -> CheckResult<Verdict> {
         if !self.check_refutation_inner(assumptions, commands)? {
             return Ok(Verdict::Incorrect);
         }

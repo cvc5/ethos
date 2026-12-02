@@ -8,6 +8,7 @@
  ******************************************************************************/
 #include "state.h"
 
+#include <cctype>
 #include <iostream>
 
 #include "base/check.h"
@@ -29,7 +30,36 @@ Options::Options()
   d_normalizeDecimal = true;
   d_normalizeHexadecimal = true;
   d_normalizeNumeral = false;
-  d_referenceDefineFun = false;
+  d_referenceDefineFunHo = false;
+  d_maxCodePoint = String::defaultMaxCodePoint();
+  d_symbolicMaxCodePoint = false;
+}
+
+bool Options::setMaxCodePoint(const std::string& val)
+{
+  bool isHex = val.compare(0, 2, "0x") == 0 || val.compare(0, 2, "0X") == 0;
+  std::string digits = isHex ? val.substr(2) : val;
+  if (digits.empty() || !std::isxdigit(static_cast<unsigned char>(digits[0])))
+  {
+    return false;
+  }
+  size_t pos = 0;
+  unsigned long m = 0;
+  try
+  {
+    m = std::stoul(digits, &pos, isHex ? 16 : 10);
+  }
+  catch (...)
+  {
+    return false;
+  }
+  if (pos != digits.size() || m < String::minMaxCodePoint()
+      || m > String::maxMaxCodePoint())
+  {
+    return false;
+  }
+  d_maxCodePoint = static_cast<uint32_t>(m);
+  return true;
 }
 
 bool Options::setOption(const std::string& key, bool val)
@@ -78,9 +108,9 @@ bool Options::setOption(const std::string& key, bool val)
   {
     d_normalizeHexadecimal = val;
   }
-  else if (key == "reference-define-fun")
+  else if (key == "reference-define-fun-ho")
   {
-    d_referenceDefineFun = val;
+    d_referenceDefineFunHo = val;
   }
   else
   {
@@ -102,6 +132,13 @@ State::State(Options& opts, Stats& stats)
       d_plugin(nullptr)
 {
   ExprValue::d_state = this;
+  // set the maximum code point before any strings are constructed
+  if (!String::setMaxCodePoint(opts.d_maxCodePoint))
+  {
+    EO_FATAL() << "Error: invalid maximum code point " << opts.d_maxCodePoint
+               << ", must be between " << String::minMaxCodePoint() << " and "
+               << String::maxMaxCodePoint();
+  }
 
   // lambda is not builtin?
   // forall, exists, choice?
@@ -185,6 +222,17 @@ State::State(Options& opts, Stats& stats)
   bind("true", d_true);
   d_false = Expr(new Literal(false));
   bind("false", d_false);
+  // the maximum code point, which is a numeral unless it is left symbolic
+  if (opts.d_symbolicMaxCodePoint)
+  {
+    bind("eo::max_code_point",
+         Expr(mkExprInternal(Kind::EVAL_MAX_CODE_POINT, {})));
+  }
+  else
+  {
+    bind("eo::max_code_point",
+         mkLiteral(Kind::NUMERAL, std::to_string(String::maxCodePoint())));
+  }
 
   // builtin lists
   d_listType = Expr(mkSymbolInternal(Kind::CONST, "eo::List", d_type));
@@ -689,6 +737,35 @@ Expr State::mkExpr(Kind k, const std::vector<Expr>& children)
     Assert(!children.empty());
     // see if there is a special way of building terms for the head
     ExprValue* hd = vchildren[0];
+    if (hd->getKind() == Kind::AS_RETURN && hd->getNumChildren() == 2)
+    {
+      // ((as f T) t1 ... tn), where f is not ambiguous, is (f t1 ... tn),
+      // provided the latter has type T (SMT-LIB 2.6, qualified identifiers).
+      // If f is overloaded, T is used to choose the overload. Otherwise, we
+      // fall through and construct the bogus application.
+      std::vector<Expr> achildren(children.begin(), children.end());
+      Expr f((*hd)[0]);
+      achildren[0] = f;
+      AppInfo* fai = getAppInfo(f.getValue());
+      if (fai != nullptr && fai->d_isOverloaded)
+      {
+        std::vector<Expr>& ov = d_overloads[fai->d_overloadName];
+        Assert(ov.size() >= 2);
+        Expr ret = getOverloadInternal(ov, achildren, (*hd)[1], true);
+        if (!ret.isNull())
+        {
+          Trace("overload") << "...return-annotated overload " << ret
+                            << std::endl;
+          return ret;
+        }
+      }
+      else if (!getOverloadInternal({f}, achildren, (*hd)[1], false).isNull())
+      {
+        // the application is well-typed with type T, construct it as usual
+        Trace("overload") << "...return-annotated application" << std::endl;
+        return mkExpr(Kind::APPLY, achildren);
+      }
+    }
     AppInfo* ai = getAppInfo(hd);
     if (ai!=nullptr)
     {
@@ -833,8 +910,35 @@ Expr State::mkExpr(Kind k, const std::vector<Expr>& children)
       Trace("overload") << "...type arg for ambiguous constructor" << std::endl;
       return mkExpr(Kind::APPLY_OPAQUE, {children[0], children[1]});
     }
-    // note we don't support other uses of `as` for symbol disambiguation yet,
-    // we fallthrough and construct the bogus term of kind AS_RETURN.
+    if (children.size() == 2)
+    {
+      // (as c T), where c is a constant of type T, is c. If c is overloaded,
+      // this is the most recently declared overload of type T.
+      AppInfo* cai = getAppInfo(vchildren[0]);
+      std::vector<Expr> cands;
+      if (cai != nullptr && cai->d_isOverloaded)
+      {
+        cands = d_overloads[cai->d_overloadName];
+      }
+      else
+      {
+        cands.push_back(children[0]);
+      }
+      for (size_t i = cands.size(); i > 0; i--)
+      {
+        Expr ctype = d_tc.getType(cands[i - 1]);
+        if (!ctype.isNull() && ctype == children[1])
+        {
+          Trace("overload") << "...return-annotated constant" << std::endl;
+          return cands[i - 1];
+        }
+      }
+    }
+    // Otherwise, e.g. (as f T) where f is a function whose applications have
+    // type T, we construct the term of kind AS_RETURN. Its applications are
+    // resolved when the arguments are known (see the case for APPLY above).
+    // Other uses remain ill-typed. Note the parser requires T to be ground,
+    // since these terms are not resolved after T is instantiated.
   }
   else if (k==Kind::AS)
   {
