@@ -4,7 +4,6 @@ import argparse
 import csv
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -23,18 +22,6 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ethos-rust-meta-") as temp:
         out = Path(temp)
         signature = args.cpc.resolve() if args.cpc else Path(__file__).with_name("signature.eo")
-        if args.cpc:
-            checks = signature.parents[2] / "Cpc/TranslationChecks.lean"
-            if checks.is_file():
-                text = checks.read_text().split("def cmdTranslationOk : CCmd -> Prop", 1)[1]
-                text = text.split("/--", 1)[0]
-                masks = [rule + " " + " ".join(re.findall(r"ArgTranslationKind\.(\w+)", mask))
-                         for rule, mask in re.findall(
-                             r"\| CCmd.step CRule\.(\w+) args _ =>\s*cArgListTranslationOkMask \[(.*?)\] args",
-                             text, re.S)]
-                expected = (ROOT / "plugins/rust_meta/cpc_translation_masks.txt").read_text()
-                expected = [line for line in expected.splitlines() if line and not line.startswith("#")]
-                assert masks == expected, "CPC translation masks differ from the selected Logos checkout"
         semantics = (["--semantics", str(signature.parent / "Cpc.eos"),
                       "--smt-semantics", str(signature.parent / "smt.eos")]
                      if args.cpc else [])

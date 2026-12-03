@@ -255,6 +255,54 @@ literally: the compiler neither checks that a name exists nor computes a
 dependency closure, so every declaration that goes with an omitted one says so
 for itself.
 
+## What a proof rule asks of its arguments
+
+A refutation the checker accepts says something of the SMT-LIB formula its
+assumptions translate to only if what the proof says translates as well: each
+assumption it pushes, and each argument of each step. What a rule asks of an
+argument is first what the argument's type says, as the rule declares it:
+
+| The argument is | so it is a | which asks that it be |
+|---|---|---|
+| of type `@List` | `list` | an EO list of terms that each have a translation |
+| of type `Type` | `type` | a type that translates to a well-formed SMT-LIB type |
+| anything else | `term` | a term that has a translation |
+
+So `chain_resolution`, which declares `(pols @List) (lits @List)` and says
+`:args (pols lits)`, asks `list list`, and `exists_string_length`, whose `:args`
+are `((Seq U) n id)`, asks `type term term`. A rule that asks something no type
+says, which is what its proof of soundness needs rather than what it is given,
+says so on `define-rule`, one kind to each of its arguments and in order:
+
+```lisp
+(define-rule seq-nth-unit :args (wf_elem))
+(define-rule distinct-binary-elim :args (wf_term term))
+```
+
+A kind `k` is the program `$eo_translatable_k` of
+[`plugins/model_smt/translation_checks.eo`](../../plugins/model_smt/translation_checks.eo),
+which defines `term`, `list`, `type`, `wf_term` and `wf_elem`; a kind is added
+by adding a program there that takes one argument of any type to a
+`$native_Bool`. The desugar stage writes the kinds each rule's types say beside
+its declaration (`; $eoc-rule-arg-kinds <rule> <kind>...`), and the compiler
+writes those `:args` says into the head of the generated signature
+(`; $eoc-rule-args <rule> <kind>...`). `translation_checks` in the driver
+takes `:args` over the types, compiles a pair of cases of
+`$eo_translatable_rule_args` for each rule that asks more of some argument than
+a `term`, and splices the template in after the checker, where the desugar
+stage leaves `(echo "include translation_checks")`, since the checks are over
+both the checker's commands and the model's translation. A rule with such a
+case that is given another number of arguments fails, and `:args` that gives a
+rule another number of kinds than it takes arguments is an error. A rule whose
+arguments are all a `term` has no case: it asks of each argument, whatever
+their number, that it be one.
+
+The entry point is `$eo_translatable_proof`, over the arguments of
+`$eo_checker_is_refutation`. The rust-meta backend calls it from
+`check_proof`, and the lean-meta backend writes these definitions to
+`CmdTranslation.lean`, which imports both `Logos.lean` and `SmtTranslate.lean`.
+A run that trims the signature to some rules leaves the checks out.
+
 ## Why the generated Lean terminates
 
 Lean has to be told why a recursive definition terminates whenever it cannot

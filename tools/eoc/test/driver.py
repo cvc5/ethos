@@ -201,5 +201,99 @@ class ArgumentsBeforeBuild(unittest.TestCase):
         self.assertIn("is given two roles", err)
 
 
+class TranslationChecks(unittest.TestCase):
+    """What a rule asks of its arguments, as translation_checks compiles it
+    into $eo_translatable_rule_args from the kinds the desugar stage writes
+    and the :args of the semantics. The signature is written here in the
+    shape that stage gives it, so no build is needed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.driver = load_eoc_driver()
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "signature.eo"
+
+    def compile(self, rules, rule_args=(), *, whole_signature=True,
+                kinds_said=True):
+        """The cases compiled for a signature declaring each (rule, kinds)."""
+        lines = []
+        for rule, kinds in rules:
+            lines.append(f"(declare-const $emb_r.{rule} $eo_Rule)")
+            if kinds_said:
+                lines.append(f"; $eoc-rule-arg-kinds {rule} {' '.join(kinds)}"
+                             .rstrip())
+        lines.append(self.driver.TRANSLATION_CHECKS_NEEDLE)
+        self.path.write_text("\n".join(lines) + "\n")
+        self.driver.translation_checks(self.path, list(rule_args),
+                                       whole_signature=whole_signature)
+        text = self.path.read_text()
+        self.assertNotIn(self.driver.TRANSLATION_CHECKS_NEEDLE, text)
+        program = text[text.index("(program $eo_translatable_rule_args"):]
+        return program[:program.index("\n)\n")]
+
+    def case(self, program, rule):
+        """The case of `rule` that is not its fallback, its pattern and the
+        line of its body, or None."""
+        lines = program.splitlines()
+        for i, line in enumerate(lines):
+            if line.startswith(f"  (($eo_translatable_rule_args $emb_r.{rule} ("):
+                return line + "\n" + lines[i + 1]
+        return None
+
+    def test_types_say_list_and_type(self):
+        program = self.compile([("chain", ["list", "list"]),
+                                ("witness", ["type", "term", "term"])])
+        self.assertIn("($eo_translatable_list a1) ($eo_translatable_list a2)",
+                      program)
+        self.assertIn("($eo_translatable_type a1)", program)
+        self.assertIsNotNone(self.case(program, "chain"))
+        self.assertIn("(($eo_translatable_rule_args $emb_r.chain args) "
+                      "$native_false)", program)
+
+    def test_terms_only_has_no_case(self):
+        program = self.compile([("contra", []), ("refl", ["term"])])
+        self.assertIsNone(self.case(program, "contra"))
+        self.assertIsNone(self.case(program, "refl"))
+
+    def test_args_overrides_the_types(self):
+        program = self.compile([("nth_unit", ["term"]), ("chain", ["list"])],
+                               [("nth-unit", ["wf_elem"])])
+        self.assertIn("($eo_translatable_wf_elem a1)",
+                      self.case(program, "nth_unit"))
+        self.assertIn("($eo_translatable_list a1)", self.case(program, "chain"))
+
+    def test_args_of_another_arity_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "gives 2 kind"):
+            self.compile([("nth_unit", ["term"])],
+                         [("nth-unit", ["wf_elem", "term"])])
+
+    def test_args_of_an_unknown_kind_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "does not define"):
+            self.compile([("nth_unit", ["term"])], [("nth-unit", ["nope"])])
+
+    def test_args_of_an_undeclared_rule(self):
+        # A reduced signature has nothing to say of a rule it does not declare;
+        # over a whole signature the semantics misnames it.
+        program = self.compile([("refl", ["term"])],
+                               [("nth-unit", ["wf_elem"])],
+                               whole_signature=False)
+        self.assertIsNone(self.case(program, "nth_unit"))
+        with self.assertRaisesRegex(RuntimeError, "does not declare"):
+            self.compile([("refl", ["term"])], [("nth-unit", ["wf_elem"])])
+
+    def test_rules_without_kinds_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "eoc-rule-arg-kinds"):
+            self.compile([("chain", ["list"])], kinds_said=False)
+
+    def test_kinds_and_arity_are_read_from_the_template(self):
+        template = self.driver.TRANSLATION_CHECKS.read_text()
+        self.assertEqual(sorted(self.driver.translation_check_kinds(template)),
+                         ["list", "term", "type", "wf_elem", "wf_term"])
+        self.assertEqual(self.driver.translation_check_max_args(template), 10)
+
+
 if __name__ == "__main__":
     unittest.main()

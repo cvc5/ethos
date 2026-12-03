@@ -12,6 +12,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "state.h"
 
@@ -64,6 +65,35 @@ void DesugarChecker::finalizeRule(const Expr& v)
     Assert(nargs > 0);
     nargs--;
   }
+  // What the translation side conditions ask of each ordinary argument, as
+  // its type says: an EO list is a `list` of terms, a type is a `type`, and
+  // anything else is a `term`. See plugins/model_smt/translation_checks.eo.
+  // The program's type does not say, since it types its arguments with type
+  // variables; the pattern of its one case does, being what the rule says for
+  // :args with the parameters it declares. An argument that does not type
+  // check is a `term`.
+  std::vector<std::string> argKinds;
+  Expr rprogDef = d_state.getProgram(rprog.getValue());
+  if (!rprogDef.isNull() && rprogDef.getNumChildren() > 0)
+  {
+    Expr pat = rprogDef[0][0];
+    Expr listType = d_state.mkListType();
+    Expr typeType = d_state.mkType();
+    for (size_t i = 1, nchild = pat.getNumChildren(); i < nchild; i++)
+    {
+      Expr a = pat[i];
+      if (a.getKind() == Kind::PROOF)
+      {
+        continue;
+      }
+      Expr at = d_tc.getType(a);
+      argKinds.push_back(at == listType   ? "list"
+                         : at == typeType ? "type"
+                                          : "term");
+    }
+  }
+  // the assumption, which comes after the arguments of the step, is not one
+  argKinds.resize(nargs, "term");
   // first, pass the ordinary arguments
   if (nargs > 10)
   {
@@ -136,6 +166,16 @@ void DesugarChecker::finalizeRule(const Expr& v)
   d_rules << "(echo \"lean-parser-rule " << surfaceName << " " << vname
           << "\")" << std::endl;
   d_rules << "(declare-const $emb_r." << vname << " $eo_Rule)" << std::endl;
+  // Said to the eoc driver, which compiles it into the translation side
+  // conditions unless the semantics says otherwise with `:args`; a comment,
+  // since no stage after this one is to read it. See translation_checks in
+  // tools/eoc/driver.py.
+  d_rules << "; $eoc-rule-arg-kinds " << vname;
+  for (const std::string& k : argKinds)
+  {
+    d_rules << " " << k;
+  }
+  d_rules << std::endl;
   (*rout) << "  (($eo_cmd_step_" << (isAssume ? "pop_" : "")
           << "proven S $emb_r." << vname << invokePat.str() << ") ";
   if (!invokeRet.str().empty())
