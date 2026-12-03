@@ -201,6 +201,11 @@ functions named in the manifest. Tail-call loops need the corresponding
 iteration invariant. Runtime operations need their
 own refinement proofs. Cache refinement additionally requires the entry
 invariant above; the table's hash layout is irrelevant to decoded results.
+Generated code builds the constants it uses and matches against with
+`Store::constant`, which first tries the handle the constant had the last
+time and checks that it names the constant's node before it answers
+it; the table of remembered handles therefore needs no invariant of its
+own, and a miss is `construct`.
 
 Literal and list operations follow Ethos/Pathos, with explicit stuck results,
 lazy conditionals, ordered nonlinear matching and no fall-through after a

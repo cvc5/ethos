@@ -453,10 +453,13 @@ std::string RustMetaReduce::schema() const
   {
     out << ident(c.first) << ",\n";
   }
+  out << "}\n/// The number of constructors: their codes are below it.\npub const "
+         "CONSTRUCTOR_COUNT: usize = "
+      << d_constructors.size() << ";\n";
   // Two constructors are compared by their numbers. A cast or a derived
   // `==` would do, but a verification tool that follows every path through
   // a function then follows one for each pair of constructors.
-  out << "}\nimpl PartialEq for Constructor {\nfn eq(&self, other: &Self) -> "
+  out << "impl PartialEq for Constructor {\nfn eq(&self, other: &Self) -> "
          "bool { self.code() == other.code() }\n}\nimpl Eq for Constructor "
          "{}\nimpl Constructor {\n/// The place of the constructor in the "
          "enum.\npub fn code(self) -> u32 { match self {\n";
@@ -1351,7 +1354,13 @@ class RustMetaReduce::Emitter
                                              : getName(t);
       node().set("op", "\"constant\"");
       node().set("ctor", js(n));
-      return val("s.construct(" + ctor(n) + ", &[])?");
+      // The stuck term is not a node (the store gives it handle 0), so it
+      // is not one that `constant` remembers.
+      if (n == "$emb_Stuck")
+      {
+        return val("s.construct(" + ctor(n) + ", &[])?");
+      }
+      return val("s.constant(" + ctor(n) + ")?");
     }
     if (k == Kind::APPLY_OPAQUE)
     {
