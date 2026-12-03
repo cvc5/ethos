@@ -187,6 +187,21 @@ fn primitive_lists_preserve_order_and_multiplicity() {
         // and is stuck on what is not a list of the operator.
         let stuck = s.stuck();
         assert_eq!(s.builtin(EvalOp::Cons, &[op, t, t]), Ok(stuck));
+        // `eo::list_concat` conses the elements of the first list onto the
+        // second list itself (those of the second onto the first for an
+        // operator that nests to the left, whose first element is innermost).
+        let one = s.builtin(EvalOp::Cons, &[op, f, f]).unwrap();
+        let both = s.builtin(EvalOp::ListConcat, &[op, one, xs]).unwrap();
+        let expected = if name == "or" {
+            s.builtin(EvalOp::Cons, &[op, f, xs]).unwrap()
+        } else {
+            let inner = s.builtin(EvalOp::Cons, &[op, t, one]).unwrap();
+            s.builtin(EvalOp::Cons, &[op, t, inner]).unwrap()
+        };
+        assert_eq!(both, expected);
+        // and is stuck unless both are lists of the operator.
+        assert_eq!(s.builtin(EvalOp::ListConcat, &[op, xs, t]), Ok(stuck));
+        assert_eq!(s.builtin(EvalOp::ListConcat, &[op, t, xs]), Ok(stuck));
         let length = s.builtin(EvalOp::ListLength, &[op, xs]).unwrap();
         let two = s.numeral(Integer::from(2u32)).unwrap();
         assert_eq!(length, two);

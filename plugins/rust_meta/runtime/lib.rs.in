@@ -1237,14 +1237,6 @@ fn code_points_cmp(a: &[u32], b: &[u32]) -> std::cmp::Ordering {
     }
     order
 }
-/// Adds the terms of `from` to `to`.
-pub(crate) fn append_terms(to: &mut Vec<Term>, from: &[Term]) {
-    let mut i = 0;
-    while i < from.len() {
-        to.push(from[i]);
-        i += 1;
-    }
-}
 /// The first place of `x` in `xs`.
 pub(crate) fn position(xs: &[Term], x: Term) -> Option<usize> {
     let mut found = None;

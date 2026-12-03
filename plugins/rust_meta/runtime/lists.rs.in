@@ -87,9 +87,10 @@ impl Store {
         let first = self.apply(f, if left { tail } else { e })?;
         self.apply(first, if left { e } else { tail })
     }
-    fn list_build(&mut self, f: Term, elems: &[Term], nil: Term) -> CheckResult<Term> {
+    /// The list of `f` with the elements `elems` before those of `tail`.
+    fn list_build(&mut self, f: Term, elems: &[Term], tail: Term) -> CheckResult<Term> {
         let left = self.is_left_assoc(f)?;
-        let mut list = nil;
+        let mut list = tail;
         let mut i = elems.len();
         while i > 0 {
             i -= 1;
@@ -142,14 +143,14 @@ impl Store {
         }
         Ok(list)
     }
-    /// Whether `list` is a list of `f`: whether its applications of `f`
-    /// end in a nil of `f`.
-    fn is_list_of(&mut self, f: Term, left: bool, list: Term) -> CheckResult<bool> {
+    /// The nil that `list` ends in, if it is a list of `f`: where its
+    /// applications of `f` end, if that is a nil of `f`.
+    fn list_nil_of(&mut self, f: Term, left: bool, list: Term) -> CheckResult<Option<Term>> {
         let end = self.list_end(f, left, list)?;
         let is_nil = generated::@$eo_is_list_nil@(self, f, end)?;
         Ok(match self.boolean_value(is_nil, false)? {
-            Some(true) => true,
-            _ => false,
+            Some(true) => Some(end),
+            _ => None,
         })
     }
     /// `eo::cons`: `x` before the elements of the list of `f` `list`. The
@@ -159,9 +160,9 @@ impl Store {
     /// rest of `list` is not built again.
     fn list_cons_op(&mut self, f: Term, x: Term, list: Term) -> CheckResult<Term> {
         let left = self.is_left_assoc(f)?;
-        if !self.is_list_of(f, left, list)? {
+        let Some(_) = self.list_nil_of(f, left, list)? else {
             return Ok(self.stuck());
-        }
+        };
         self.list_cons(f, left, x, list)
     }
     /// The elements of two lists of `f` that end in the same nil, with
@@ -184,20 +185,26 @@ impl Store {
         }
         Ok(Some((xs, ys, nil)))
     }
+    /// `eo::list_concat`: the list of `f` with the elements of `x` and then
+    /// those of `y`, if both end in one nil. For an operator that nests to
+    /// the right, that is the elements of `x` consed, in order, onto `y`
+    /// itself, so `y` is walked to its nil but not built again. One that
+    /// nests to the left has its first element innermost, `(f (f nil x1)
+    /// x2)`, so there the elements of `y` are consed onto `x`.
     fn list_concat(&mut self, f: Term, x: Term, y: Term) -> CheckResult<Term> {
-        let Some((xs, ys, nil)) = self.list_pair(f, x, y)? else {
+        let left = self.is_left_assoc(f)?;
+        let Some(nil) = self.list_nil_of(f, left, x)? else {
             return Ok(self.stuck());
         };
-        let left = self.is_left_assoc(f)?;
-        let mut both = Vec::with_capacity(xs.len() + ys.len());
-        if left {
-            append_terms(&mut both, &ys);
-            append_terms(&mut both, &xs);
-        } else {
-            append_terms(&mut both, &xs);
-            append_terms(&mut both, &ys);
+        let Some(other_nil) = self.list_nil_of(f, left, y)? else {
+            return Ok(self.stuck());
+        };
+        if other_nil != nil {
+            return Ok(self.stuck());
         }
-        self.list_build(f, &both, nil)
+        let (front, back) = if left { (y, x) } else { (x, y) };
+        let (elems, _) = self.list_elements(f, left, front)?;
+        self.list_build(f, &elems, back)
     }
     /// `list_minclude` and `list_meq`: whether the second list is included
     /// in the first as a multiset, or equal to it.
