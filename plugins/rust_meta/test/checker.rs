@@ -133,6 +133,35 @@ fn primitive_edge_cases_and_interning() {
 }
 
 #[test]
+fn constants_have_the_handles_that_interning_gives() {
+    let int = Constructor::from_name("Int").unwrap();
+    let real = Constructor::from_name("Real").unwrap();
+    let mut s = Store::default();
+    // A constant that `construct` built first, and one that `constant` did.
+    let int_t = s.construct(int, &[]).unwrap();
+    assert_eq!(s.constant(int), Ok(int_t));
+    assert_eq!(s.constant(int), Ok(int_t));
+    let real_t = s.constant(real).unwrap();
+    assert_ne!(int_t, real_t);
+    assert_eq!(s.construct(real, &[]), Ok(real_t));
+    assert_eq!(s.constant(real), Ok(real_t));
+    // The handles are the store's: another store that interns the two in
+    // the other order has them the other way round.
+    let mut other = Store::default();
+    assert_eq!(other.constant(real), Ok(int_t));
+    assert_eq!(other.constant(int), Ok(real_t));
+    assert_eq!(other.construct(int, &[]), Ok(real_t));
+    // The stuck constructor is the stuck term, and a constructor with
+    // fields is an error, as with `construct`.
+    let stuck = Constructor::from_name("$emb_Stuck").unwrap();
+    assert_eq!(s.constant(stuck), Ok(s.stuck()));
+    assert_eq!(s.constant(stuck), Ok(s.stuck()));
+    let step = Constructor::from_name("$emb_cmd.step").unwrap();
+    assert_eq!(s.constant(step), Err(CheckError::InvalidConstructor));
+    assert_eq!(s.constant(step), Err(CheckError::InvalidConstructor));
+}
+
+#[test]
 fn recognizers_return_booleans_including_on_stuck() {
     let mut s = Store::default();
     let ty = n(&mut s, "Real", &[]);

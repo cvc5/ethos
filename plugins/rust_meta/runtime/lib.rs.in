@@ -57,6 +57,7 @@ pub use native::NativeOp;
 pub use num::{Integer, Rational};
 pub use schema::Constructor;
 use native::is_less;
+use schema::CONSTRUCTOR_COUNT;
 use table::{PairStack, TermCounts, fold, mix, slots_for};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -209,6 +210,13 @@ pub struct Store {
     /// steps (the list's end being at depth zero). Which such `j` is chosen
     /// only affects speed.
     state_jumps: Vec<(u32, Term)>,
+    /// The handles of the constants (the constructors without fields),
+    /// indexed by constructor code: what `constant` found the last time, so
+    /// that it need not search the table again. An entry is only a guess,
+    /// which `constant` checks before it uses it (0, the stuck term, is the
+    /// guess before the first search); no invariant relates it to the
+    /// store.
+    constants: Vec<u32>,
 }
 impl Default for Store {
     fn default() -> Self {
@@ -228,6 +236,7 @@ impl Store {
             calls: 0,
             depth: 0,
             state_jumps: Vec::new(),
+            constants: vec![0; CONSTRUCTOR_COUNT],
         };
         store.place(Term(0), hash);
         store
@@ -518,6 +527,33 @@ impl Store {
             }
             // All other constructors are data, including CState.Stuck.
             _ => self.intern(TermData::Node(c, args.to_vec())),
+        }
+    }
+    /// `construct(c, &[])`, the constant `c`, with the handle that it had
+    /// the last time looked up first. Generated code builds and matches
+    /// constants with this. Interning makes the handle of a term the only
+    /// one with its data, so a remembered handle whose term is still the
+    /// node `c` without fields is what `construct` would answer; otherwise
+    /// this is `construct`, and its handle is remembered.
+    pub fn constant(&mut self, c: Constructor) -> CheckResult<Term> {
+        let i = c.code() as usize;
+        if i < self.constants.len() {
+            let t = Term(self.constants[i]);
+            if self.is_constant(t, c) {
+                return Ok(t);
+            }
+        }
+        let t = self.construct(c, &[])?;
+        if i < self.constants.len() {
+            self.constants[i] = t.0;
+        }
+        Ok(t)
+    }
+    /// Whether `t` is the node `c` without fields.
+    fn is_constant(&self, t: Term, c: Constructor) -> bool {
+        match self.nodes.get(t.0 as usize) {
+            Some(TermData::Node(d, fields)) => d.code() == c.code() && fields.is_empty(),
+            _ => false,
         }
     }
     /// A user operator from its wrapper view: the operator, then its fields.
