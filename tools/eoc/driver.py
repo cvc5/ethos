@@ -61,6 +61,7 @@ LEAN_OUTPUTS: tuple[tuple[str, str], ...] = (
     ("lean_meta/lean_meta_smt_syntax_gen.lean", "SmtSyntax.lean"),
     ("lean_meta/lean_meta_smt_typing_gen.lean", "SmtTyping.lean"),
     ("lean_meta/lean_meta_smt_translate_gen.lean", "SmtTranslate.lean"),
+    ("lean_meta/lean_meta_cmd_translation_gen.lean", "CmdTranslation.lean"),
     ("lean_meta/lean_meta_smt_model_defs_gen.lean", "SmtModelDefs.lean"),
     ("lean_meta/lean_meta_smt_value_order_gen.lean", "SmtValueOrder.lean"),
     ("lean_meta/lean_meta_smt_model_gen.lean", "SmtModel.lean"),
@@ -268,6 +269,124 @@ def splice_matching_line(path: Path, needle: str, replacement_path: Path) -> Non
         else:
             out_lines.append(line)
     path.write_text("".join(out_lines))
+
+
+TRANSLATION_CHECKS = REPO_ROOT / "plugins" / "model_smt" / "translation_checks.eo"
+TRANSLATION_CHECKS_NEEDLE = '(echo "include translation_checks")'
+TRANSLATION_CHECKS_MARK = ";$EO_TRANSLATABLE_RULE_ARGS_CASES$"
+
+
+def translation_check_kinds(template: str) -> list[str]:
+    """The kinds a rule may ask of an argument: the programs
+    $eo_translatable_<kind> of the template that take one argument of any type
+    to a native Boolean. Adding one there is adding a kind."""
+    return re.findall(
+        r"^\(program \$eo_translatable_(\w+) [^\n]*\n\s*:signature \(T\) \$native_Bool",
+        template, re.M)
+
+
+def translation_check_max_args(template: str) -> int:
+    """The most arguments a case of $eo_translatable_rule_args can bind: as
+    many as the template declares parameters a1, a2, ... of that program."""
+    program = re.search(r"^\(program \$eo_translatable_rule_args\b.*?:signature",
+                        template, re.M | re.S)
+    if program is None:
+        raise RuntimeError(
+            f"{TRANSLATION_CHECKS} defines no $eo_translatable_rule_args")
+    n = 0
+    while re.search(rf"\(a{n + 1} T{n + 1}\)", program.group(0)):
+        n += 1
+    return n
+
+
+def translation_checks(path: Path, rule_args: list[tuple[str, list[str]]],
+                       *, whole_signature: bool) -> None:
+    """Splice the translation side conditions of a proof into a signature.
+
+    They are plugins/model_smt/translation_checks.eo, together with one pair
+    of cases of $eo_translatable_rule_args for each rule that asks of some
+    argument more than that it be a `term`: what the kinds it asks ask of its
+    arguments, and false for any other number of them. They stand where the
+    desugar stage left `include translation_checks`, after both the checker
+    and the model, since they are over both.
+
+    What a rule asks of an argument is first what the argument's type says,
+    which the desugar stage writes beside the rule's declaration as
+    `; $eoc-rule-arg-kinds <rule> <kind>...`: an EO list is a `list`, a type
+    is a `type`, and anything else is a `term` (see finalizeRule in
+    plugins/desugar/desugar_checker.cpp). The input's semantics says otherwise
+    of a rule with :args (see rule_args in tools/eoc/compiler/sem_lang.py),
+    which is for what no type says, such as `wf_elem`, and gives one kind to
+    each of the rule's arguments. A rule whose arguments are all a `term` and
+    that the semantics says nothing of has no case: the default asks that
+    each argument, whatever their number, be one.
+
+    A rule the signature does not declare has no case: a signature trimmed to
+    other rules has nothing to say of it. Over a whole signature that is a
+    rule the semantics misnames, and it is an error.
+    """
+    template = TRANSLATION_CHECKS.read_text()
+    kinds = translation_check_kinds(template)
+    max_args = translation_check_max_args(template)
+    text = path.read_text()
+    declared = set(re.findall(r"^\(declare-const \$emb_r\.(\S+) \$eo_Rule\)",
+                              text, re.M))
+    # what each rule's arguments' types ask, in the order it is declared
+    inferred: dict[str, list[str]] = {
+        m[0]: m[1].split() for m in re.findall(
+            r"^; \$eoc-rule-arg-kinds (\S+)(.*)$", text, re.M)}
+    # Without them every rule would ask only for terms, which is conservative
+    # but not what the rules ask; a desugar stage that no longer writes them
+    # is to be noticed rather than fallen back on.
+    if declared and not inferred:
+        raise RuntimeError(
+            f"{report.rel(path)} declares proof rules but says nothing of "
+            f"what their arguments are (`; $eoc-rule-arg-kinds`, see "
+            f"finalizeRule in plugins/desugar/desugar_checker.cpp)")
+    said: dict[str, list[str]] = {}
+    for rule, asks in rule_args:
+        name = rule.replace("-", "_")
+        if name not in declared:
+            if whole_signature:
+                raise RuntimeError(
+                    f"the semantics says :args of the rule {rule}, which "
+                    f"the signature does not declare")
+            continue
+        unknown = [k for k in asks if k not in kinds]
+        if unknown:
+            raise RuntimeError(
+                f"{rule}: :args names {' '.join(unknown)}, which "
+                f"{TRANSLATION_CHECKS.relative_to(REPO_ROOT)} does not "
+                f"define; the kinds are {' '.join(kinds)}")
+        if name in inferred and len(asks) != len(inferred[name]):
+            raise RuntimeError(
+                f"{rule}: :args gives {len(asks)} kind(s), and the rule "
+                f"takes {len(inferred[name])} argument(s)")
+        said[name] = asks
+    cases: list[str] = []
+    for name in list(inferred) + [r for r in said if r not in inferred]:
+        asks = said.get(name, inferred.get(name))
+        if name not in said and all(k == "term" for k in asks):
+            continue
+        if len(asks) > max_args:
+            raise RuntimeError(
+                f"{name}: asks of {len(asks)} arguments; at most "
+                f"{max_args} are supported, as many as "
+                f"$eo_translatable_rule_args declares in {TRANSLATION_CHECKS}")
+        pattern = "$emb_al.nil"
+        for i in reversed(range(len(asks))):
+            pattern = f"($emb_al.cons a{i + 1} {pattern})"
+        body = f"($eo_translatable_{asks[-1]} a{len(asks)})"
+        for i in reversed(range(len(asks) - 1)):
+            body = f"($native_and ($eo_translatable_{asks[i]} a{i + 1}) {body})"
+        cases.append(f"  ; -- {name}\n"
+                     f"  (($eo_translatable_rule_args $emb_r.{name} {pattern})\n"
+                     f"    {body})\n"
+                     f"  (($eo_translatable_rule_args $emb_r.{name} args) $native_false)\n")
+    if TRANSLATION_CHECKS_MARK not in template:
+        raise RuntimeError(f"{TRANSLATION_CHECKS} has no {TRANSLATION_CHECKS_MARK}")
+    checks = template.replace(TRANSLATION_CHECKS_MARK + "\n", "".join(cases))
+    replace_all(path, [(TRANSLATION_CHECKS_NEEDLE, checks.rstrip("\n"))])
 
 
 class Pipeline:
@@ -488,6 +607,13 @@ class Pipeline:
         return [(w[1], w[2]) for w in self.defs_head()
                 if w[0] == "$eoc-exclude"]
 
+    def defs_rule_args(self) -> list[tuple[str, list[str]]]:
+        """What each proof rule of the input asks of its arguments, as the
+        rule and the kinds it gives, one to an argument. See
+        translation_checks, which compiles them."""
+        return [(w[1], w[2:]) for w in self.defs_head()
+                if w[0] == "$eoc-rule-args"]
+
     def defs_excluded_rules(self) -> set[str]:
         """Those of the exclusions that are proof rules.
 
@@ -596,7 +722,9 @@ class Pipeline:
             replace_all(output_file, [('(include "user_desugar.eo")', "")])
         return output_file
 
-    def model_smt(self, input_file: Path, output_file: Path) -> Path:
+    def model_smt(self, input_file: Path, output_file: Path, *,
+                  checks: bool = False,
+                  whole_signature: bool = False) -> Path:
         # The signature of the input written in the deep embedding, which says
         # what its symbols mean to the model. This stage alone reads it, so it
         # is named here rather than being part of the input; see the
@@ -617,6 +745,14 @@ class Pipeline:
             'include model_smt',
             self.plugin_generated("model_smt/model_smt_gen.eo"),
         )
+        # The translation side conditions of a proof, which a backend that
+        # checks proofs compiles beside the checker; a verification condition
+        # asks nothing of them.
+        if checks:
+            translation_checks(output_file, self.defs_rule_args(),
+                               whole_signature=whole_signature)
+        else:
+            replace_all(output_file, [(TRANSLATION_CHECKS_NEEDLE, "")])
         return output_file
 
     def smt_meta(
@@ -782,7 +918,8 @@ class Pipeline:
                 plugin_label="lean-meta",
             )
             report.stage(2, 4, "model-smt", final_defs)
-            self.model_smt(init_desugar, final_defs)
+            self.model_smt(init_desugar, final_defs, checks=True,
+                           whole_signature=True)
             report.stage(3, 4, "parse", final_defs, gives=False)
             self.parse_file(final_defs)
             report.stage(4, 4, "lean", self.final_out_dir / 'lean')
@@ -845,7 +982,13 @@ class Pipeline:
         final_defs = structural
         if self.defs_file is not None:
             final_defs = self.stage_out_dir / f"rust-{stem}-final.eo"
-            self.model_smt(structural, final_defs)
+            # Its input may be a signature reduced to some rules, as when a
+            # checker is compiled for the signature `lean` trims to them, and
+            # nothing here says which: a rule :args names that the signature
+            # does not declare is one it has nothing to say of. The whole-
+            # signature Lean run is what says :args names no rule at all.
+            self.model_smt(structural, final_defs, checks=True,
+                           whole_signature=False)
         generated = self.plugin_generated("rust_meta/checker")
         # The whole directory is copied below. A file that an earlier run
         # wrote and this one does not (another generator, a signature with

@@ -392,25 +392,8 @@ fn program_keys_include_the_environment() {
     assert_eq!(s.cache_stats().program_hits, hits + 1);
 }
 
-#[test]
-fn an_operator_with_a_stuck_index_is_stuck() {
-    let mut s = Store::default();
-    let yes = s.boolean(true).unwrap();
-    let no = s.boolean(false).unwrap();
-    let stuck = s.stuck();
-    let zero = s.numeral(Integer::zero()).unwrap();
-    let one = s.numeral(Integer::one()).unwrap();
-    // built strictly, as logos's __eo_mk_uop2 builds it
-    assert_eq!(n(&mut s, "test-index", &[stuck, zero]), stuck);
-    assert_eq!(n(&mut s, "test-index", &[zero, stuck]), stuck);
-    assert_eq!(n(&mut s, "test-index", &[stuck, stuck]), stuck);
-    let same = n(&mut s, "test-index", &[zero, zero]);
-    let differ = n(&mut s, "test-index", &[zero, one]);
-    assert_ne!(same, stuck);
-    // a repeated index is compared by handle equality
-    assert_eq!(generated::eo__24eo_5fprog_5findex_5fsame(&mut s, same), Ok(yes));
-    assert_eq!(generated::eo__24eo_5fprog_5findex_5fsame(&mut s, differ), Ok(no));
-}
+// The tests from here on call programs only test/signature.eo has: a CPC run
+// (run.py --cpc) keeps what is above and leaves them out.
 
 #[test]
 fn nonlinear_patterns_requirements_and_lazy_branches() {
@@ -558,4 +541,24 @@ fn max_code_point_is_the_generated_one() {
         generated::eo__24eo_5fprog_5fcode_5fstr(&mut s, above),
         Ok(no)
     );
+}
+
+#[test]
+fn an_operator_with_a_stuck_index_is_stuck() {
+    let mut s = Store::default();
+    let yes = s.boolean(true).unwrap();
+    let no = s.boolean(false).unwrap();
+    let stuck = s.stuck();
+    let zero = s.numeral(Integer::zero()).unwrap();
+    let one = s.numeral(Integer::one()).unwrap();
+    // built strictly, as logos's __eo_mk_uop2 builds it
+    assert_eq!(n(&mut s, "test-index", &[stuck, zero]), stuck);
+    assert_eq!(n(&mut s, "test-index", &[zero, stuck]), stuck);
+    assert_eq!(n(&mut s, "test-index", &[stuck, stuck]), stuck);
+    let same = n(&mut s, "test-index", &[zero, zero]);
+    let differ = n(&mut s, "test-index", &[zero, one]);
+    assert_ne!(same, stuck);
+    // a repeated index is compared by handle equality
+    assert_eq!(generated::eo__24eo_5fprog_5findex_5fsame(&mut s, same), Ok(yes));
+    assert_eq!(generated::eo__24eo_5fprog_5findex_5fsame(&mut s, differ), Ok(no));
 }
