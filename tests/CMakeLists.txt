@@ -123,6 +123,7 @@ set(ethos_test_file_list
     expr-trie-overload.eo
     reset-reference.cpc
     quoted-symbol-whitespace.eo
+    string-whitespace-not-dropped.eo
     reference-attribute-no-value.eo
     skolemize-v1.eo
     skolemize-v2.eo
@@ -276,6 +277,8 @@ ethos_fail_test(reference-define-fun-forall-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-define-fun-capture-fail.eo
                 "The assumption @captured was not part of the referenced assertions")
+ethos_fail_test(reference-assert-after-check-sat-fail.eo
+                "The assumption @p1 was not part of the referenced assertions")
 ethos_fail_test(reference-define-fun-no-binder-fail.eo
                 "Expected symbol 'forall' to be defined as a binder")
 ethos_fail_test(reference-define-const-equation-fail.eo

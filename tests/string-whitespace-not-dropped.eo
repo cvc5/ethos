@@ -1,0 +1,24 @@
+; Tab, carriage return and newline characters in string literals and quoted
+; symbols are kept, not dropped, e.g. "a<TAB>b" is not "ab".
+(declare-const String Type)
+(declare-consts <string> String)
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+
+(declare-rule check ((b Bool)) :args (b) :requires ((b true)) :conclusion true)
+
+(define s1 () "a	b")
+(define s2 () "ab")
+(define s3 () "a
+b")
+(define s4 () "a
+b")
+(step @p0 true :rule check :args ((eo::not (eo::is_eq s1 s2))))
+(step @p1 true :rule check :args ((eo::not (eo::is_eq s1 s3))))
+(step @p2 true :rule check :args ((eo::is_eq (eo::len s1) 3)))
+(step @p3 true :rule check :args ((eo::is_eq (eo::len s4) 4)))
+
+; quoted symbols that differ only in whitespace are distinct
+(declare-const |a	b| Int)
+(declare-const |ab| Int)
+(step @p4 true :rule check :args ((eo::not (eo::is_eq |a	b| |ab|))))

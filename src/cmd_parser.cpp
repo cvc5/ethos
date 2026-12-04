@@ -1049,6 +1049,9 @@ bool CmdParser::parseNextCommand()
     break;
     // (check-sat)
     case Token::CHECK_SAT:
+    {
+      d_state.markReferenceQuery();
+    }
     break;
     // (check-sat-assuming (<formula>*))
     case Token::CHECK_SAT_ASSUMING:
@@ -1062,6 +1065,7 @@ bool CmdParser::parseNextCommand()
         d_eparser.typeCheck(a, d_state.mkBoolType());
         d_state.addReferenceAssert(a);
       }
+      d_state.markReferenceQuery();
     }
     break;
     // (reset-assertions)

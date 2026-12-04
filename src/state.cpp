@@ -124,6 +124,8 @@ bool Options::setOption(const std::string& key, bool val)
 State::State(Options& opts, Stats& stats)
     : d_hashCounter(0),
       d_hasReference(false),
+      d_referenceHasQuery(false),
+      d_referenceQuerySize(0),
       d_inGarbageCollection(false),
       d_lastStepProvesFalseAtLevelZero(false),
       d_opts(opts),
@@ -278,6 +280,7 @@ void State::reset(bool inReference)
     // files may be included again, and a new reference may be given.
     d_includes.clear();
     d_hasReference = false;
+    d_referenceHasQuery = false;
     d_referenceNf = d_null;
   }
   if (d_plugin!=nullptr)
@@ -414,6 +417,10 @@ bool State::includeFile(const std::string& s, bool isSignature, bool isReference
   }
   while (parsedCommand);
   d_inputFile = currentPath;
+  if (isReference)
+  {
+    finalizeReferenceAsserts();
+  }
   Trace("state") << "...finished" << std::endl;
   if (getAssumptionLevel()!=0)
   {
@@ -578,6 +585,31 @@ void State::clearReferenceAsserts()
 {
   d_referenceAsserts.clear();
   d_referenceAssertList.clear();
+  d_referenceQuerySize = 0;
+}
+
+void State::markReferenceQuery()
+{
+  d_referenceHasQuery = true;
+  d_referenceQuerySize = d_referenceAssertList.size();
+}
+
+void State::finalizeReferenceAsserts()
+{
+  // If there is no query, we conservatively take all assertions.
+  if (!d_referenceHasQuery
+      || d_referenceAssertList.size() == d_referenceQuerySize)
+  {
+    return;
+  }
+  Trace("state") << "Ignore " << (d_referenceAssertList.size() - d_referenceQuerySize)
+                 << " reference assertions after the last query" << std::endl;
+  d_referenceAssertList.resize(d_referenceQuerySize);
+  d_referenceAsserts.clear();
+  for (const Expr& a : d_referenceAssertList)
+  {
+    d_referenceAsserts.insert(a.getValue());
+  }
 }
 
 bool State::setLiteralTypeRule(Kind k, const Expr& t, std::ostream* out)

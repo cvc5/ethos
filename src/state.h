@@ -117,6 +117,12 @@ class State
    */
   void clearReferenceAsserts();
   /**
+   * Called when a query, i.e. check-sat or check-sat-assuming, is parsed in a
+   * reference file, after the assumptions of the query are added as reference
+   * assertions.
+   */
+  void markReferenceQuery();
+  /**
    * Set type rule for literal kind k to t, returns false if the type rule for
    * k was already set to a different type.
    */
@@ -468,6 +474,16 @@ class State
   std::unordered_set<const ExprValue*> d_referenceAsserts;
   /** Reference assert list */
   std::vector<Expr> d_referenceAssertList;
+  /** Has the reference file had a query? */
+  bool d_referenceHasQuery;
+  /** The size of d_referenceAssertList at the last query */
+  size_t d_referenceQuerySize;
+  /**
+   * Called when a reference file has been parsed. If it had a query, this
+   * removes the reference assertions after the last query, since they are
+   * not part of any query.
+   */
+  void finalizeReferenceAsserts();
   //--------------------- garbage collection
   /** The current set of expression values to delete */
   std::vector<ExprValue*> d_toDelete;
