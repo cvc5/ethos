@@ -184,13 +184,13 @@ jobs:
       uses: msys2/setup-msys2@v2
       if: runner.os == 'Windows' && runner.arch == 'X64'
       with:
-        msystem: MINGW64
+        msystem: CLANG64
         path-type: inherit
         install: |
           make
-          mingw-w64-x86_64-cmake
-          mingw-w64-x86_64-gcc
-          mingw-w64-x86_64-gmp
+          mingw-w64-clang-x86_64-cmake
+          mingw-w64-clang-x86_64-clang
+          mingw-w64-clang-x86_64-gmp
 
     - name: Install Packages (Windows arm64)
       uses: msys2/setup-msys2@v2
@@ -215,7 +215,7 @@ jobs:
     # Run the Linux debug builds under AddressSanitizer. ASan cannot be
     # combined with --static, but the debug binaries are never uploaded (see
     # the artifact step below), so the static link is not needed there. This is
-    # Linux-only because the mingw gcc used for windows-x86_64 has no ASan.
+    # Linux-only: ASan is not set up for the Windows (MSYS2) and macOS builds.
     - name: Set up sanitizer configuration
       run: |
         if [ "${{ runner.os }}" = "Linux" ] && [ "${{ matrix.build-type }}" = "debug" ]; then
