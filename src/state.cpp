@@ -1980,6 +1980,8 @@ Expr State::getOverloadInternal(const std::vector<Expr>& overloads,
   {
     vchildren.push_back(c.getValue());
   }
+  // the children with the overload being tried as their head
+  std::vector<Expr> ochildren = children;
   // try overloads in order until one is found
   for (size_t i=0, noverloads = overloads.size(); i<noverloads; i++)
   {
@@ -1988,13 +1990,16 @@ Expr State::getOverloadInternal(const std::vector<Expr>& overloads,
     ExprValue* hd = overloads[ii].getValue();
     vchildren[0] = hd;
     Expr hde(hd);
+    ochildren[0] = hde;
     Trace("overload") << "Try " << d_tc.getType(hde) << std::endl;
     AppInfo* ai = getAppInfo(hd);
     Expr x;
     if (ai != nullptr)
     {
       Trace("overload") << "...has property " << ai->d_attrCons << std::endl;
-      Expr consTerm = d_tc.computeConstructorTermInternal(ai, children);
+      // compute the constructor term for this overload, not for the
+      // operator the caller resolved, whose type may be unrelated
+      Expr consTerm = d_tc.computeConstructorTermInternal(ai, ochildren);
       x = mkApplyAttr(ai, vchildren, consTerm);
     }
     if (x.isNull())

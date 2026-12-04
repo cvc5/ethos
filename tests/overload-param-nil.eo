@@ -1,0 +1,10 @@
+; regression: an overloaded operator whose :right-assoc-nil depends on its
+; parameters computes the nil from the overload being tried
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const BitVec (-> Int Type))
+(declare-consts <binary> (BitVec (eo::len eo::self)))
+(declare-parameterized-const bvor ((m Int :implicit)) (-> (BitVec m) (BitVec m) (BitVec m)) :right-assoc-nil (eo::to_bin m 0))
+(declare-const bvor Type)
+(define y () (bvor #b01))
+(declare-const z (eo::requires (eo::typeof y) (BitVec 2) Bool))
