@@ -629,6 +629,13 @@ Furthermore, note that a binder also may accept an explicit term as its first ar
 In the above example, `Q4` has `(@cons x)` as its first argument, where `x` was explicitly defined as a variable.
 This means that the definition of `Q4` is also syntactically equivalent to the definition of `Q1` and `Q2`.
 
+Since variables are identified by their symbol and type, substituting a term into the body of a binder does not rename the variables of the binder.
+Thus, Ethos rejects the two kinds of substitution performed by the parser when they would capture a variable, rather than changing the meaning of the term.
+First, a symbol bound by `eo::define` (or `let` in proofs and reference files) to a term with a free variable `x` may not be used in the scope of a binder of `x` that is inside the `eo::define`, e.g. `(forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y)))` is an error.
+Second, a definition may not be applied to an argument with a free variable `x` that occurs in its body in the scope of a binder of `x`, e.g. given `(define R ((y Bool)) (forall ((x Int)) y))`, the term `(forall ((x Int)) (R (P x)))` is an error.
+In both cases, the inner bound variable should be renamed.
+Note that binders given an explicit term as their variable list, e.g. `(forall xs F)` where `xs` and `F` are parameters, are not checked, since capturing the variables of `F` is the intended behavior in this case.
+
 #### Let binder
 
 ```smt
@@ -2136,7 +2143,7 @@ If it does not, then an error is thrown indicating that the proof is assuming a 
 The following aspects of SMT-LIB version 2.6 inputs are *not* supported when used as reference files in the current version of ethos.
 
 - **Recursive function definitions.** The commands `define-fun-rec` and `define-funs-rec` are not supported and lead to a parse error. Each can be seen equivalently as a `declare-fun` and a quantified assertion, per function. The latter is the recommended way to express recursive functions if you want reference checking supported with ethos.
-- **Incremental inputs.** The commands `push` and `pop` are not supported and lead to a parse error. Reference checking should not be run on benchmarks with multiple queries. Note that the assumptions of a `check-sat-assuming` command *are* considered for reference checking, but are not scoped to that command.
+- **Incremental inputs.** The commands `push` and `pop` are not supported and lead to a parse error. Reference checking should not be run on benchmarks with multiple queries. Note that the assumptions of a `check-sat-assuming` command *are* considered for reference checking, but are not scoped to that command. Assertions after the last `check-sat` or `check-sat-assuming` command are not part of any query and are ignored, unless the file has no such command, in which case all assertions are considered.
 - **Other solver-specific commands.** Any command not listed in the grammar below (e.g. solver-specific commands that do not begin with `get-`) leads to a parse error.
 
 Any command whose name begins with `get-` is parsed and ignored, since the only effect of such a command is to produce solver output, which has no impact on the set of reference assertions. As of SMT-LIB version 2.6, the commands of this form are `get-assertions`, `get-assignment`, `get-info`, `get-model`, `get-option`, `get-proof`, `get-unsat-assumptions`, `get-unsat-core` and `get-value`; ethos does not maintain this list.

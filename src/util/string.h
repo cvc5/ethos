@@ -173,8 +173,11 @@ class String
  private:
   /**
    * Helper for toInternal: add character ch to vector vec, storing a string in
-   * internal format. This throws an error if ch is not a printable character,
-   * since non-printable characters must be escaped in SMT-LIB.
+   * internal format. The character is stored as the code point of its value,
+   * also if it is not printable, e.g. a tab or newline, which SMT-LIB permits
+   * in string literals and quoted symbols. Dropping it would identify
+   * distinct string literals, e.g. "a<TAB>b" and "ab", and distinct names of
+   * variables.
    */
   static void addCharToInternal(unsigned char ch, std::vector<unsigned>& vec);
   /**

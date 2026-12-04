@@ -117,6 +117,12 @@ class State
    */
   void clearReferenceAsserts();
   /**
+   * Called when a query, i.e. check-sat or check-sat-assuming, is parsed in a
+   * reference file, after the assumptions of the query are added as reference
+   * assertions.
+   */
+  void markReferenceQuery();
+  /**
    * Set type rule for literal kind k to t, returns false if the type rule for
    * k was already set to a different type.
    */
@@ -247,6 +253,13 @@ class State
    * same variable for the same name and type.
    */
   Expr getBoundVar(const std::string& name, const Expr& type);
+  /**
+   * Is the variable v (of kind VARIABLE) free in e? An occurrence of v is
+   * bound if it is in the body of an application of a binder, i.e. a function
+   * marked :binder, whose variable list contains v. Applications of functions
+   * marked :let-binder are conservatively treated as not binding anything.
+   */
+  bool hasFreeVar(const Expr& e, const Expr& v) const;
   /** Get the proof rule with the given name or nullptr if it does not exist */
   Expr getProofRule(const std::string& name) const;
   /**
@@ -361,6 +374,22 @@ class State
    */
   Expr mkBetaReduceInternal(const std::vector<ExprValue*>& children);
   /**
+   * If e is an application of a binder (a function marked :binder or
+   * :let-binder) to a variable list and a body, return its variable list,
+   * otherwise return nullptr. For :let-binder, the variable list includes the
+   * terms the variables are bound to.
+   */
+  ExprValue* getBinderVarList(ExprValue* e) const;
+  /** Does the variable list vl of a binder contain the variable v? */
+  static bool binderVarListContains(ExprValue* vl, ExprValue* v);
+  /**
+   * Return a variable that some argument of the beta-reduction of the lambda
+   * hd by ctx would be captured by, i.e. a variable v that is free in the
+   * argument for some parameter p, where p occurs in the body of hd in the
+   * scope of a binder of v. Returns nullptr if there is no such variable.
+   */
+  ExprValue* findBetaReduceCapture(ExprValue* hd, Ctx& ctx) const;
+  /**
    * Constructs a new expression from k and children, or returns a
    * previous one if the same call to mkExprInternal was made previously.
    */
@@ -468,6 +497,16 @@ class State
   std::unordered_set<const ExprValue*> d_referenceAsserts;
   /** Reference assert list */
   std::vector<Expr> d_referenceAssertList;
+  /** Has the reference file had a query? */
+  bool d_referenceHasQuery;
+  /** The size of d_referenceAssertList at the last query */
+  size_t d_referenceQuerySize;
+  /**
+   * Called when a reference file has been parsed. If it had a query, this
+   * removes the reference assertions after the last query, since they are
+   * not part of any query.
+   */
+  void finalizeReferenceAsserts();
   //--------------------- garbage collection
   /** The current set of expression values to delete */
   std::vector<ExprValue*> d_toDelete;

@@ -154,12 +154,30 @@ public:
   ParseCtx d_ctx;
   size_t d_nscopes;
   std::vector<Expr> d_args;
-  void pop(State& s)
+  /** The number of binder variables this frame pushed */
+  size_t d_nbinderVars = 0;
+  /** The symbols this frame bound by let */
+  std::vector<std::string> d_letSymbols;
+  void pop(State& s,
+           std::vector<Expr>& binderVars,
+           std::map<std::string, std::vector<ExprParser::LetBinding>>& lets)
   {
     // process the scope change
     for (size_t i=0; i<d_nscopes; i++)
     {
       s.popScope();
+    }
+    Assert(binderVars.size() >= d_nbinderVars);
+    binderVars.resize(binderVars.size() - d_nbinderVars);
+    for (const std::string& name : d_letSymbols)
+    {
+      std::vector<ExprParser::LetBinding>& lb = lets[name];
+      Assert(!lb.empty());
+      lb.pop_back();
+      if (lb.empty())
+      {
+        lets.erase(name);
+      }
     }
   }
 };
@@ -253,8 +271,10 @@ Expr ExprParser::parseExpr()
             }
             std::vector<Expr> args;
             Expr v = getVar(name);
+            ensureLetNoCapture(name, v);
             args.push_back(v);
             size_t nscopes = 0;
+            std::vector<Expr> bvars;
             // if a binder, read a variable list and push a scope
             Attr ck = d_state.getAttributeKind(v.getValue());
             if (ck==Attr::BINDER || ck==Attr::LET_BINDER)
@@ -286,6 +306,7 @@ Expr ExprParser::parseExpr()
                     }
                     Expr vl = d_state.mkBinderList(v.getValue(), vs);
                     args.push_back(vl);
+                    bvars = vs;
                   }
                   else
                   {
@@ -299,6 +320,10 @@ Expr ExprParser::parseExpr()
                     }
                     Expr vl = d_state.mkLetBinderList(v.getValue(), lls);
                     args.push_back(vl);
+                    for (const std::pair<Expr, Expr>& ll : lls)
+                    {
+                      bvars.push_back(ll.first);
+                    }
                   }
                 }
               }
@@ -308,6 +333,9 @@ Expr ExprParser::parseExpr()
               }
             }
             pstack.emplace_back(ParseCtx::NEXT_ARG, nscopes, args);
+            // the variables are bound in the remaining arguments
+            pstack.back().d_nbinderVars = bvars.size();
+            d_binderVars.insert(d_binderVars.end(), bvars.begin(), bvars.end());
           }
           break;
           case Token::UNTERMINATED_QUOTED_SYMBOL:
@@ -363,7 +391,7 @@ Expr ExprParser::parseExpr()
         }
         //typeCheck(ret);
         // pop the stack
-        sf.pop(d_state);
+        sf.pop(d_state, d_binderVars, d_letBindings);
         pstack.pop_back();
       }
       break;
@@ -373,6 +401,7 @@ Expr ExprParser::parseExpr()
       {
         std::string name = tokenStrToSymbol(tok);
         ret = getVar(name);
+        ensureLetNoCapture(name, ret);
         if (ret.getKind()==Kind::BUILTIN_CONST)
         {
           std::stringstream ss;
@@ -538,6 +567,9 @@ Expr ExprParser::parseExpr()
             for (std::pair<std::string, Expr>& b : bs)
             {
               bind(b.first, b.second);
+              d_letBindings[b.first].emplace_back(b.second,
+                                                  d_binderVars.size());
+              sf.d_letSymbols.push_back(b.first);
             }
             // done with the binders
             letBinders.pop_back();
@@ -548,7 +580,7 @@ Expr ExprParser::parseExpr()
         {
           // the let body is the returned term
           d_lex.eatToken(Token::RPAREN);
-          sf.pop(d_state);
+          sf.pop(d_state, d_binderVars, d_letBindings);
           pstack.pop_back();
         }
         break;
@@ -571,7 +603,7 @@ Expr ExprParser::parseExpr()
           d_lex.eatToken(Token::RPAREN);
           // finished parsing attributes, ret is either nullptr if implicit,
           // or the term we parsed as the body of the annotation.
-          sf.pop(d_state);
+          sf.pop(d_state, d_binderVars, d_letBindings);
           pstack.pop_back();
         }
         break;
@@ -1302,6 +1334,47 @@ Expr ExprParser::getProofRule(const std::string& name)
     d_lex.parseError(ss.str());
   }
   return v;
+}
+
+void ExprParser::ensureLetNoCapture(const std::string& name, const Expr& t)
+{
+  std::map<std::string, std::vector<LetBinding>>::iterator it =
+      d_letBindings.find(name);
+  if (it == d_letBindings.end())
+  {
+    return;
+  }
+  LetBinding& lb = it->second.back();
+  // if the symbol does not refer to the let, e.g. if it was shadowed
+  if (lb.d_term != t)
+  {
+    return;
+  }
+  for (size_t i = lb.d_nbinderVars, nvars = d_binderVars.size(); i < nvars;
+       i++)
+  {
+    const Expr& v = d_binderVars[i];
+    std::map<Expr, bool>::iterator itf = lb.d_isFree.find(v);
+    bool isFree;
+    if (itf == lb.d_isFree.end())
+    {
+      isFree = d_state.hasFreeVar(t, v);
+      lb.d_isFree[v] = isFree;
+    }
+    else
+    {
+      isFree = itf->second;
+    }
+    if (isFree)
+    {
+      std::stringstream ss;
+      ss << "The symbol " << name << " is bound by let to a term whose free "
+         << "variable " << v << " is bound again in the scope of the let. "
+         << "Since let does not rename bound variables, this would capture "
+         << "the variable. Rename the inner bound variable.";
+      d_lex.parseError(ss.str());
+    }
+  }
 }
 
 void ExprParser::bind(const std::string& name, Expr& e)

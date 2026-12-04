@@ -20,6 +20,9 @@ ethos 0.2.6
 - The datatypes declared in one `declare-datatypes` must have distinct names, following SMT-LIB.
 - Fixes crashes on builtin operators applied to too few arguments, and on several malformed literals and inputs.
 - Fixes a bug where deleting a term could remove other live terms from the term table, so that syntactically equal terms were treated as distinct.
+- Fixes soundness bugs where substitution captured bound variables. Using a symbol bound by `let` or `eo::define` in the scope of a binder of one of the free variables of the term it is bound to is now an error, in proofs and reference files, instead of capturing the variable. Likewise, applying a definition to an argument whose free variable would be captured by a binder in the body of the definition is now an error.
+- Fixes a soundness bug where tab, carriage return and newline characters in string literals and quoted symbols were dropped, e.g. `"a<TAB>b"` was read as `"ab"`. They are now kept as the corresponding characters.
+- In reference files, assertions after the last `check-sat` or `check-sat-assuming` are now ignored, since they are not part of any query.
 
 ethos 0.2.5
 ===========

@@ -24,6 +24,19 @@ namespace ethos {
 class ExprParser
 {
  public:
+  /** Information about a symbol bound by let */
+  struct LetBinding
+  {
+    LetBinding(const Expr& t, size_t nvars) : d_term(t), d_nbinderVars(nvars)
+    {
+    }
+    /** The term it is bound to */
+    Expr d_term;
+    /** The size of d_binderVars when it was bound */
+    size_t d_nbinderVars;
+    /** Cache of whether a variable is free in d_term */
+    std::map<Expr, bool> d_isFree;
+  };
   ExprParser(Lexer& lex, State& state, bool isSignature, bool isReference);
   virtual ~ExprParser() {}
 
@@ -252,6 +265,21 @@ class ExprParser
   std::map<std::string, Attr> d_strToAttr;
   /** Mapping symbols to literal kinds */
   std::map<std::string, Kind> d_strToLiteralKind;
+  //-------------------------- capture of let-bound terms
+  /**
+   * The variables of the binders we are currently parsing the body of, in the
+   * order they were bound.
+   */
+  std::vector<Expr> d_binderVars;
+  /** The symbols bound by let that are in scope */
+  std::map<std::string, std::vector<LetBinding>> d_letBindings;
+  /**
+   * Called when the symbol name, which was parsed as the term t, is used.
+   * If name is bound by let to t, this ensures that no free variable of t
+   * is bound by a binder whose scope we have entered since the let. Since
+   * let does not rename bound variables, such a variable would be captured.
+   */
+  void ensureLetNoCapture(const std::string& name, const Expr& t);
 };
 
 }  // namespace cvc5

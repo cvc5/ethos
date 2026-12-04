@@ -10,6 +10,8 @@
 
 #include <cctype>
 #include <iostream>
+#include <unordered_set>
+#include <algorithm>
 
 #include "base/check.h"
 #include "base/output.h"
@@ -124,6 +126,8 @@ bool Options::setOption(const std::string& key, bool val)
 State::State(Options& opts, Stats& stats)
     : d_hashCounter(0),
       d_hasReference(false),
+      d_referenceHasQuery(false),
+      d_referenceQuerySize(0),
       d_inGarbageCollection(false),
       d_lastStepProvesFalseAtLevelZero(false),
       d_opts(opts),
@@ -278,6 +282,7 @@ void State::reset(bool inReference)
     // files may be included again, and a new reference may be given.
     d_includes.clear();
     d_hasReference = false;
+    d_referenceHasQuery = false;
     d_referenceNf = d_null;
   }
   if (d_plugin!=nullptr)
@@ -414,6 +419,10 @@ bool State::includeFile(const std::string& s, bool isSignature, bool isReference
   }
   while (parsedCommand);
   d_inputFile = currentPath;
+  if (isReference)
+  {
+    finalizeReferenceAsserts();
+  }
   Trace("state") << "...finished" << std::endl;
   if (getAssumptionLevel()!=0)
   {
@@ -578,6 +587,31 @@ void State::clearReferenceAsserts()
 {
   d_referenceAsserts.clear();
   d_referenceAssertList.clear();
+  d_referenceQuerySize = 0;
+}
+
+void State::markReferenceQuery()
+{
+  d_referenceHasQuery = true;
+  d_referenceQuerySize = d_referenceAssertList.size();
+}
+
+void State::finalizeReferenceAsserts()
+{
+  // If there is no query, we conservatively take all assertions.
+  if (!d_referenceHasQuery
+      || d_referenceAssertList.size() == d_referenceQuerySize)
+  {
+    return;
+  }
+  Trace("state") << "Ignore " << (d_referenceAssertList.size() - d_referenceQuerySize)
+                 << " reference assertions after the last query" << std::endl;
+  d_referenceAssertList.resize(d_referenceQuerySize);
+  d_referenceAsserts.clear();
+  for (const Expr& a : d_referenceAssertList)
+  {
+    d_referenceAsserts.insert(a.getValue());
+  }
 }
 
 bool State::setLiteralTypeRule(Kind k, const Expr& t, std::ostream* out)
@@ -1531,6 +1565,189 @@ Expr State::getBoundVar(const std::string& name, const Expr& type)
   return mkExpr(Kind::VARIABLE, {ename, type});
 }
 
+ExprValue* State::getBinderVarList(ExprValue* e) const
+{
+  // binders are applied to a variable list and a body, i.e. ((f vl) body)
+  if (e->getKind() != Kind::APPLY || e->getNumChildren() != 2)
+  {
+    return nullptr;
+  }
+  ExprValue* op = (*e)[0];
+  if (op->getKind() != Kind::APPLY || op->getNumChildren() != 2)
+  {
+    return nullptr;
+  }
+  Attr a = getAttributeKind((*op)[0]);
+  if (a != Attr::BINDER && a != Attr::LET_BINDER)
+  {
+    return nullptr;
+  }
+  return (*op)[1];
+}
+
+bool State::binderVarListContains(ExprValue* vl, ExprValue* v)
+{
+  std::unordered_set<ExprValue*> visited;
+  std::vector<ExprValue*> visit{vl};
+  ExprValue* cur;
+  do
+  {
+    cur = visit.back();
+    visit.pop_back();
+    if (cur == v)
+    {
+      return true;
+    }
+    // do not traverse into variables, whose children are their name and type
+    if (cur->getKind() == Kind::VARIABLE || !visited.insert(cur).second)
+    {
+      continue;
+    }
+    visit.insert(visit.end(), cur->getChildren().begin(), cur->getChildren().end());
+  } while (!visit.empty());
+  return false;
+}
+
+bool State::hasFreeVar(const Expr& e, const Expr& v) const
+{
+  ExprValue* vv = v.getValue();
+  // Whether v is free in a term does not depend on the context it occurs in,
+  // so we can cache the terms we have visited.
+  std::unordered_set<ExprValue*> visited;
+  std::vector<ExprValue*> visit{e.getValue()};
+  ExprValue* cur;
+  do
+  {
+    cur = visit.back();
+    visit.pop_back();
+    if (cur == vv)
+    {
+      return true;
+    }
+    if (cur->getKind() == Kind::VARIABLE || !visited.insert(cur).second)
+    {
+      continue;
+    }
+    ExprValue* vl = getBinderVarList(cur);
+    if (vl != nullptr && getAttributeKind((*(*cur)[0])[0]) == Attr::BINDER
+        && binderVarListContains(vl, vv))
+    {
+      // v is bound in the body of this binder, and its occurrences in the
+      // variable list are not free
+      continue;
+    }
+    visit.insert(visit.end(), cur->getChildren().begin(), cur->getChildren().end());
+  } while (!visit.empty());
+  return false;
+}
+
+ExprValue* State::findBetaReduceCapture(ExprValue* hd, Ctx& ctx) const
+{
+  // Only arguments that contain a variable may be captured. We check this
+  // first since it is the common case.
+  bool hasVar = false;
+  for (const std::pair<ExprValue* const, ExprValue*>& c : ctx)
+  {
+    std::unordered_set<ExprValue*> visited;
+    std::vector<ExprValue*> visit{c.second};
+    do
+    {
+      ExprValue* cur = visit.back();
+      visit.pop_back();
+      if (cur->getKind() == Kind::VARIABLE)
+      {
+        hasVar = true;
+        break;
+      }
+      if (visited.insert(cur).second)
+      {
+        visit.insert(visit.end(), cur->getChildren().begin(), cur->getChildren().end());
+      }
+    } while (!visit.empty());
+    if (hasVar)
+    {
+      break;
+    }
+  }
+  if (!hasVar)
+  {
+    return nullptr;
+  }
+  // Traverse the body, where we track the variables of the binders we are in
+  // the scope of. We conservatively take all variables occurring in the
+  // variable list of a binder, which for :let-binder includes the variables
+  // of the terms they are bound to.
+  std::vector<std::vector<ExprValue*>> scopes{{}};
+  std::set<std::pair<ExprValue*, size_t>> visited;
+  std::vector<std::pair<ExprValue*, size_t>> visit{{(*hd)[1], 0}};
+  do
+  {
+    std::pair<ExprValue*, size_t> cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
+    {
+      continue;
+    }
+    ExprValue* ce = cur.first;
+    Ctx::iterator it = ctx.find(ce);
+    if (it != ctx.end())
+    {
+      Expr arg(it->second);
+      for (ExprValue* bv : scopes[cur.second])
+      {
+        if (hasFreeVar(arg, Expr(bv)))
+        {
+          return bv;
+        }
+      }
+      continue;
+    }
+    if (ce->getKind() == Kind::VARIABLE)
+    {
+      continue;
+    }
+    ExprValue* vl = getBinderVarList(ce);
+    if (vl != nullptr)
+    {
+      std::vector<ExprValue*> vars = scopes[cur.second];
+      std::unordered_set<ExprValue*> vvisited;
+      std::vector<ExprValue*> vvisit{vl};
+      do
+      {
+        ExprValue* vc = vvisit.back();
+        vvisit.pop_back();
+        if (!vvisited.insert(vc).second)
+        {
+          continue;
+        }
+        if (vc->getKind() == Kind::VARIABLE)
+        {
+          if (std::find(vars.begin(), vars.end(), vc) == vars.end())
+          {
+            vars.push_back(vc);
+          }
+          continue;
+        }
+        vvisit.insert(vvisit.end(), vc->getChildren().begin(), vc->getChildren().end());
+      } while (!vvisit.empty());
+      size_t bodyScope = cur.second;
+      if (vars.size() > scopes[cur.second].size())
+      {
+        bodyScope = scopes.size();
+        scopes.emplace_back(vars);
+      }
+      visit.emplace_back((*ce)[0], cur.second);
+      visit.emplace_back((*ce)[1], bodyScope);
+      continue;
+    }
+    for (ExprValue* c : ce->getChildren())
+    {
+      visit.emplace_back(c, cur.second);
+    }
+  } while (!visit.empty());
+  return nullptr;
+}
+
 Expr State::getProofRule(const std::string& name) const
 {
   const std::map<std::string, Expr>& t = d_opts.d_ruleSymTable ? d_ruleSymTable : d_symTable;
@@ -1961,6 +2178,19 @@ Expr State::mkBetaReduceInternal(const std::vector<ExprValue*>& children)
   for (size_t i = 0; i < nvars; i++)
   {
     ctx[vars[i]] = children[i + 1];
+  }
+  // Substitution does not rename bound variables, since variables are
+  // identified by their name and type. We thus fail if an argument would be
+  // captured by a binder in the body.
+  ExprValue* cv = findBetaReduceCapture(hd, ctx);
+  if (cv != nullptr)
+  {
+    EO_FATAL() << "Applying a definition would capture the variable "
+               << Expr(cv)
+               << ", which is free in an argument, by a binder in the body of "
+                  "the definition. Rename the bound variable of the definition."
+               << std::endl
+               << "Definition: " << Expr(hd);
   }
   Expr ret = d_tc.evaluate((*hd)[1], ctx);
   Trace("state") << "BETA_REDUCE " << Expr((*hd)[1]) << " " << ctx << " = "
