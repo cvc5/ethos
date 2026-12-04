@@ -1,0 +1,3 @@
+; let in a reference file must not capture a variable either
+(include "reference-definitions-signature.eo")
+(reference "let-capture-reference.smt2")

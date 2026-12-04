@@ -1,0 +1,5 @@
+; Assertions after the last check-sat of a reference file are ignored.
+(include "reference-definitions-signature.eo")
+(reference "reference-assert-after-check-sat.smt2")
+(assume @p0 p0)
+(assume @p1 p1)

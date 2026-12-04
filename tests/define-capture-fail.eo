@@ -1,0 +1,6 @@
+; Applying R to (P x) would capture x by the binder in the body of R.
+(include "binder-capture-signature.eo")
+
+(define R ((y Bool)) (forall ((x Int)) y))
+
+(assume @p0 (forall ((x Int)) (R (P x))))

@@ -1,0 +1,16 @@
+; Uses of eo::define that do not capture a variable. See also
+; let-no-capture.cpc for let in proofs.
+(include "binder-capture-signature.eo")
+
+; the defined term has no free variables
+(define D0 () (eo::define ((y (P a))) (forall ((x Int)) y)))
+; the free variable x is bound outside the eo::define, not inside it
+(define D1 () (forall ((x Int)) (eo::define ((y (P x))) y)))
+; the binder inside the eo::define binds a variable other than x
+(define D2 () (forall ((x Int)) (eo::define ((y (P x))) (forall ((z Int)) (and y (P z))))))
+; the symbol x is shadowed by the inner binder, so it does not refer to the eo::define
+(define D3 () (eo::define ((x a)) (forall ((x Int)) (P x))))
+; the defined term binds x itself, so x is not free in it
+(define D4 () (eo::define ((y (forall ((x Int)) (P x)))) (forall ((x Int)) (and y (P x)))))
+; y is used after the scope of the inner binder has ended
+(define D5 () (forall ((x Int)) (eo::define ((y (P x))) (and (forall ((x Int)) (P x)) y))))

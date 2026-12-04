@@ -1,0 +1,7 @@
+; The symbol y defined by eo::define is used in the scope of a binder of x,
+; which is free in the term y is bound to. Since eo::define does not rename
+; bound variables, this would capture x. See also let-capture-fail.cpc for let
+; in proofs.
+(include "binder-capture-signature.eo")
+
+(define D () (forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y))))

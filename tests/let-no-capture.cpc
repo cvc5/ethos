@@ -1,0 +1,15 @@
+; Uses of let in proofs that do not capture a variable.
+(include "binder-capture-signature.eo")
+
+; the let-bound term has no free variables
+(assume @p0 (let ((y (P a))) (forall ((x Int)) y)))
+; the free variable x is bound outside the let, not inside it
+(assume @p1 (forall ((x Int)) (let ((y (P x))) y)))
+; the binder inside the let binds a variable other than x
+(assume @p2 (forall ((x Int)) (let ((y (P x))) (forall ((z Int)) (and y (P z))))))
+; the symbol x is shadowed by the inner binder, so it does not refer to the let
+(assume @p3 (let ((x a)) (forall ((x Int)) (P x))))
+; the let-bound term binds x itself, so x is not free in it
+(assume @p4 (let ((y (forall ((x Int)) (P x)))) (forall ((x Int)) (and y (P x)))))
+; y is used after the scope of the inner binder has ended
+(assume @p5 (forall ((x Int)) (let ((y (P x))) (and (forall ((x Int)) (P x)) y))))

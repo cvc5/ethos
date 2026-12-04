@@ -125,6 +125,7 @@ set(ethos_test_file_list
     quoted-symbol-whitespace.eo
     string-whitespace-not-dropped.eo
     let-no-capture.eo
+    let-no-capture.cpc
     define-no-capture.eo
     reference-attribute-no-value.eo
     skolemize-v1.eo
@@ -282,6 +283,8 @@ ethos_fail_test(reference-define-fun-capture-fail.eo
 ethos_fail_test(reference-assert-after-check-sat-fail.eo
                 "The assumption @p1 was not part of the referenced assertions")
 ethos_fail_test(let-capture-fail.eo
+                "is bound again in the scope of the let")
+ethos_fail_test(let-capture-fail.cpc
                 "is bound again in the scope of the let")
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound again in the scope of the let")

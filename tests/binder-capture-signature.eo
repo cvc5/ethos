@@ -1,0 +1,13 @@
+; Signature for the tests on capture of bound variables by substitution.
+(declare-const String Type)
+(declare-consts <string> String)
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const @List Type)
+(declare-const @list.nil @List)
+(declare-parameterized-const @list ((T Type :implicit)) (-> T @List @List) :right-assoc-nil @list.nil)
+(declare-const forall (-> @List Bool Bool) :binder @list)
+(declare-const and (-> Bool Bool Bool))
+(declare-const P (-> Int Bool))
+(declare-const Q (-> Int Int Bool))
+(declare-const a Int)
