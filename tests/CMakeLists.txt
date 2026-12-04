@@ -327,6 +327,8 @@ ethos_fail_test(reference-include-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(string-control-char-fail.eo
                 "Control characters other than whitespace are not permitted in string literals")
+ethos_fail_test(string-literal-whitespace-fail.eo
+                "Illegal string character, whitespace other than space must be encoded")
 ethos_fail_test(string-nul-fail.eo
                 "Control characters other than whitespace are not permitted in string literals")
 ethos_fail_test(quoted-symbol-nul-fail.eo
