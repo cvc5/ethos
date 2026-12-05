@@ -37,7 +37,7 @@ class Options
   bool d_printDag;
   /**
    * 'let' is lexed as the SMT-LIB syntax for a dag term specified by a let in
-   * proofs. It is always lexed in reference files, and never in signatures.
+   * reference files. It is never lexed in proofs or signatures.
    */
   bool d_parseLet;
   bool d_stats;

@@ -1,6 +1,6 @@
 ; eo::define and define are macros: substituting into the scope of a binder
-; captures the variables of the substituted term, unlike let in proofs and
-; reference files, see let-capture-fail.cpc.
+; captures the variables of the substituted term, unlike let in
+; reference files, see let-capture-reference-fail.eo.
 (include "binder-capture-signature.eo")
 
 (declare-rule check ((b Bool)) :args (b) :requires ((b true)) :conclusion true)

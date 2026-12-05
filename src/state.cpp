@@ -21,7 +21,7 @@ namespace ethos {
 
 Options::Options()
 {
-  d_parseLet = false;
+  d_parseLet = true;
   d_printDag = true;
   d_stats = false;
   d_statsAll = false;

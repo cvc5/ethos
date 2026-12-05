@@ -1,0 +1,3 @@
+; let is not supported in reference files when --no-parse-let is set
+(include "reference-definitions-signature.eo")
+(reference "let-capture-reference.smt2")
