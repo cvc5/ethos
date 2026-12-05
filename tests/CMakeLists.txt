@@ -145,6 +145,7 @@ set(ethos_test_file_list
     check-sat-assuming-reference.eo
     reference-query-commands.eo
     reference-reset-assertions.eo
+    reference-commands-after-check-sat.eo
     reference-indexed-opaque.eo
     reference-bv-constant.eo
     reference-par-dt.eo
@@ -203,6 +204,7 @@ set(ethos_test_file_list
     require-proof-of-false.eo
     overload-define-lambda.eo
     concat-width-max.eo
+    overload-param-nil.eo
 )
 
 macro(ethos_test file)
@@ -290,6 +292,10 @@ ethos_fail_test(let-capture-reference-fail.eo
                 "is bound again in the scope of the let")
 ethos_fail_test(define-capture-fail.eo
                 "Applying a definition would capture the variable")
+ethos_fail_test(reference-no-query-fail.eo
+                "Expected check-sat or check-sat-assuming in reference file")
+ethos_fail_test(reference-multiple-query-fail.eo
+                "Reference files with multiple check-sat or check-sat-assuming commands are not supported")
 ethos_fail_test(reference-define-fun-no-binder-fail.eo
                 "Expected symbol 'forall' to be defined as a binder")
 ethos_fail_test(reference-define-const-equation-fail.eo
@@ -338,6 +344,8 @@ ethos_fail_test(reference-include-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(string-control-char-fail.eo
                 "Control characters other than whitespace are not permitted in string literals")
+ethos_fail_test(string-literal-whitespace-fail.eo
+                "Illegal string character, whitespace other than space must be encoded")
 ethos_fail_test(string-nul-fail.eo
                 "Control characters other than whitespace are not permitted in string literals")
 ethos_fail_test(quoted-symbol-nul-fail.eo

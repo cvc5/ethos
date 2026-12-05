@@ -37,6 +37,11 @@ class CmdParser
  protected:
   /** Next command token */
   Token nextCommandToken();
+  /**
+   * Notify the state that we parsed the query of a reference file, which
+   * throws a parse error if the reference file already had a query.
+   */
+  void markReferenceQuery();
   /** The lexer */
   Lexer& d_lex;
   /** The state */

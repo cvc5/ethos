@@ -127,7 +127,6 @@ State::State(Options& opts, Stats& stats)
     : d_hashCounter(0),
       d_hasReference(false),
       d_referenceHasQuery(false),
-      d_referenceQuerySize(0),
       d_inGarbageCollection(false),
       d_lastStepProvesFalseAtLevelZero(false),
       d_opts(opts),
@@ -267,6 +266,13 @@ State::~State() {}
 
 void State::reset(bool inReference)
 {
+  // In reference files, the commands after the query are not part of it,
+  // hence we ignore a reset after the query.
+  if (inReference && d_referenceHasQuery)
+  {
+    Trace("state") << "Ignore reset after the reference query" << std::endl;
+    return;
+  }
   // restore the builtin symbols, which are not removed by reset
   d_symTable = d_builtinSymTable;
   d_assumptions.clear();
@@ -419,10 +425,6 @@ bool State::includeFile(const std::string& s, bool isSignature, bool isReference
   }
   while (parsedCommand);
   d_inputFile = currentPath;
-  if (isReference)
-  {
-    finalizeReferenceAsserts();
-  }
   Trace("state") << "...finished" << std::endl;
   if (getAssumptionLevel()!=0)
   {
@@ -573,6 +575,13 @@ bool State::addAssumption(const Expr& a)
 
 void State::addReferenceAssert(const Expr& a)
 {
+  // assertions after the query are not part of it
+  if (d_referenceHasQuery)
+  {
+    Trace("state") << "Ignore reference assertion after the query: " << a
+                   << std::endl;
+    return;
+  }
   Expr aa = a;
   if (!d_referenceNf.isNull())
   {
@@ -585,34 +594,28 @@ void State::addReferenceAssert(const Expr& a)
 
 void State::clearReferenceAsserts()
 {
-  d_referenceAsserts.clear();
-  d_referenceAssertList.clear();
-  d_referenceQuerySize = 0;
-}
-
-void State::markReferenceQuery()
-{
-  d_referenceHasQuery = true;
-  d_referenceQuerySize = d_referenceAssertList.size();
-}
-
-void State::finalizeReferenceAsserts()
-{
-  // If there is no query, we conservatively take all assertions.
-  if (!d_referenceHasQuery
-      || d_referenceAssertList.size() == d_referenceQuerySize)
+  // the assertions of the query are not affected by commands after it
+  if (d_referenceHasQuery)
   {
+    Trace("state") << "Ignore reset of reference assertions after the query"
+                   << std::endl;
     return;
   }
-  Trace("state") << "Ignore " << (d_referenceAssertList.size() - d_referenceQuerySize)
-                 << " reference assertions after the last query" << std::endl;
-  d_referenceAssertList.resize(d_referenceQuerySize);
   d_referenceAsserts.clear();
-  for (const Expr& a : d_referenceAssertList)
-  {
-    d_referenceAsserts.insert(a.getValue());
-  }
+  d_referenceAssertList.clear();
 }
+
+bool State::markReferenceQuery()
+{
+  if (d_referenceHasQuery)
+  {
+    return false;
+  }
+  d_referenceHasQuery = true;
+  return true;
+}
+
+bool State::hasReferenceQuery() const { return d_referenceHasQuery; }
 
 bool State::setLiteralTypeRule(Kind k, const Expr& t, std::ostream* out)
 {
@@ -2210,6 +2213,8 @@ Expr State::getOverloadInternal(const std::vector<Expr>& overloads,
   {
     vchildren.push_back(c.getValue());
   }
+  // the children with the overload being tried as their head
+  std::vector<Expr> ochildren = children;
   // try overloads in order until one is found
   for (size_t i=0, noverloads = overloads.size(); i<noverloads; i++)
   {
@@ -2218,13 +2223,16 @@ Expr State::getOverloadInternal(const std::vector<Expr>& overloads,
     ExprValue* hd = overloads[ii].getValue();
     vchildren[0] = hd;
     Expr hde(hd);
+    ochildren[0] = hde;
     Trace("overload") << "Try " << d_tc.getType(hde) << std::endl;
     AppInfo* ai = getAppInfo(hd);
     Expr x;
     if (ai != nullptr)
     {
       Trace("overload") << "...has property " << ai->d_attrCons << std::endl;
-      Expr consTerm = d_tc.computeConstructorTermInternal(ai, children);
+      // compute the constructor term for this overload, not for the
+      // operator the caller resolved, whose type may be unrelated
+      Expr consTerm = d_tc.computeConstructorTermInternal(ai, ochildren);
       x = mkApplyAttr(ai, vchildren, consTerm);
     }
     if (x.isNull())

@@ -1,24 +1,24 @@
-; Tab, carriage return and newline characters in string literals and quoted
-; symbols are kept, not dropped, e.g. "a<TAB>b" is not "ab".
+; Whitespace in quoted symbols is kept, not dropped, also in the names of
+; bound variables, which are stored as strings. Note that whitespace other than
+; space must be escaped in string literals, see string-literal-whitespace-fail.eo.
 (declare-const String Type)
 (declare-consts <string> String)
 (declare-const Int Type)
 (declare-consts <numeral> Int)
+(declare-const @List Type)
+(declare-const @list.nil @List)
+(declare-parameterized-const @list ((T Type :implicit)) (-> T @List @List) :right-assoc-nil @list.nil)
+(declare-const forall (-> @List Bool Bool) :binder @list)
+(declare-const P (-> Int Bool))
 
 (declare-rule check ((b Bool)) :args (b) :requires ((b true)) :conclusion true)
 
-(define s1 () "a	b")
-(define s2 () "ab")
-(define s3 () "a
-b")
-(define s4 () "a
-b")
-(step @p0 true :rule check :args ((eo::not (eo::is_eq s1 s2))))
-(step @p1 true :rule check :args ((eo::not (eo::is_eq s1 s3))))
-(step @p2 true :rule check :args ((eo::is_eq (eo::len s1) 3)))
-(step @p3 true :rule check :args ((eo::is_eq (eo::len s4) 4)))
+; an escaped tab is a character of the string
+(define s1 () "a\u{9}b")
+(step @p0 true :rule check :args ((eo::not (eo::is_eq s1 "ab"))))
+(step @p1 true :rule check :args ((eo::is_eq (eo::len s1) 3)))
 
-; quoted symbols that differ only in whitespace are distinct
-(declare-const |a	b| Int)
-(declare-const |ab| Int)
-(step @p4 true :rule check :args ((eo::not (eo::is_eq |a	b| |ab|))))
+; bound variables whose names differ only in whitespace are distinct
+(define F1 () (forall ((|a	b| Int)) (P |a	b|)))
+(define F2 () (forall ((|ab| Int)) (P |ab|)))
+(step @p2 true :rule check :args ((eo::not (eo::is_eq F1 F2))))

@@ -485,6 +485,19 @@ Expr ExprParser::parseExpr()
         std::string s = d_lex.tokenStr();
         // note that control characters are rejected by the lexer
         unescapeString(s);
+        // The lexer permits whitespace in string literals, following the
+        // SMT-LIB syntax of string literals. However, like cvc5, we require
+        // that the characters of the string itself are printable, so that
+        // e.g. tab and newline must be encoded as escape sequences.
+        for (char c : s)
+        {
+          if (static_cast<unsigned char>(c) < 32)
+          {
+            d_lex.parseError(
+                "Illegal string character, whitespace other than space must "
+                "be encoded as an escape sequence, e.g. \\u{9} for tab");
+          }
+        }
         // now, must run through String utility so that its unicode
         // handling is unique
         String str(s, true);
