@@ -142,6 +142,7 @@ set(ethos_test_file_list
     check-sat-assuming-reference.eo
     reference-query-commands.eo
     reference-reset-assertions.eo
+    reference-commands-after-check-sat.eo
     reference-indexed-opaque.eo
     reference-bv-constant.eo
     reference-par-dt.eo
@@ -279,6 +280,10 @@ ethos_fail_test(reference-define-fun-capture-fail.eo
                 "The assumption @captured was not part of the referenced assertions")
 ethos_fail_test(reference-assert-after-check-sat-fail.eo
                 "The assumption @p1 was not part of the referenced assertions")
+ethos_fail_test(reference-no-query-fail.eo
+                "Expected check-sat or check-sat-assuming in reference file")
+ethos_fail_test(reference-multiple-query-fail.eo
+                "Reference files with multiple check-sat or check-sat-assuming commands are not supported")
 ethos_fail_test(reference-define-fun-no-binder-fail.eo
                 "Expected symbol 'forall' to be defined as a binder")
 ethos_fail_test(reference-define-const-equation-fail.eo

@@ -55,6 +55,11 @@ class CmdParser
   bool d_isReference;
   /** Is finished */
   bool d_isFinished;
+  /**
+   * Whether we have parsed a query, i.e. check-sat or check-sat-assuming,
+   * which is only applicable to reference files.
+   */
+  bool d_hasQuery;
   /** Stats enabled? */
   bool d_statsEnabled;
 };

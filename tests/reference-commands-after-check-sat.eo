@@ -1,0 +1,4 @@
+; regression: the commands after the check-sat of a reference file are ignored
+(include "reference-definitions-signature.eo")
+(reference "reference-assert-after-check-sat.smt2")
+(assume @p0 p0)
