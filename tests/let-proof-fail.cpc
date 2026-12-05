@@ -1,0 +1,3 @@
+; let is not supported in proofs unless --parse-let is set
+(declare-const P Bool)
+(assume @p0 (let ((y P)) y))

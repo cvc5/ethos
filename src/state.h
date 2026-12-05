@@ -35,7 +35,10 @@ class Options
    */
   bool setOption(const std::string& key, bool val);
   bool d_printDag;
-  /** 'let' is lexed as the SMT-LIB syntax for a dag term specified by a let */
+  /**
+   * 'let' is lexed as the SMT-LIB syntax for a dag term specified by a let in
+   * proofs. It is always lexed in reference files, and never in signatures.
+   */
   bool d_parseLet;
   bool d_stats;
   bool d_statsAll;

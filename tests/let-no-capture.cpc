@@ -1,4 +1,4 @@
-; Uses of let in proofs that do not capture a variable.
+; Uses of let in proofs, enabled by --parse-let, that do not capture a variable.
 (include "binder-capture-signature.eo")
 
 ; the let-bound term has no free variables

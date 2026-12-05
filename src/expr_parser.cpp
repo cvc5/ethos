@@ -1335,6 +1335,11 @@ Expr ExprParser::getVar(const std::string& name)
   {
     std::stringstream ss;
     ss << "Could not find symbol " << name;
+    if (name == "let" && !d_isSignature && !d_isReference)
+    {
+      ss << ". Note that let is not supported in proofs unless the option "
+         << "--parse-let is set.";
+    }
     d_lex.parseError(ss.str());
   }
   return ret;

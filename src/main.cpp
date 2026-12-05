@@ -78,9 +78,9 @@ int main( int argc, char* argv[] )
       out << "    --normalize-num: treat numeral literals as syntax sugar for rational literals." << std::endl;
       out << " --no-normalize-dec: do not treat decimal literals as syntax sugar for rational literals." << std::endl;
       out << " --no-normalize-hex: do not treat hexadecimal literals as syntax sugar for binary literals." << std::endl;
-      out << "     --no-parse-let: do not treat let as a builtin symbol for specifying terms having shared subterms." << std::endl;
       out << "     --no-print-dag: do not dagify the output of terms in error messages and trace messages." << std::endl;
       out << "--no-rule-sym-table: do not use a separate symbol table for proof rules and declared terms." << std::endl;
+      out << "        --parse-let: treat let in proofs as a builtin symbol for specifying terms having shared subterms (let is always supported in reference files)." << std::endl;
       out << "      --reference=X: includes the file specified by X as a reference file." << std::endl;
       out << "--reference-define-fun-ho: in reference files, assume a define-fun with arguments as the higher-order equality (= f (lambda (x) t)) instead of (forall (x) (= (f x) t))." << std::endl;
       out << "--require-proof-of-false: require the last proof step at level zero to prove false." << std::endl;

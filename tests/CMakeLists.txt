@@ -124,7 +124,6 @@ set(ethos_test_file_list
     reset-reference.cpc
     quoted-symbol-whitespace.eo
     string-whitespace-not-dropped.eo
-    let-no-capture.cpc
     define-capture.eo
     reference-attribute-no-value.eo
     skolemize-v1.eo
@@ -229,6 +228,22 @@ macro(ethos_fail_test file regex)
   set_tests_properties(${file} PROPERTIES TIMEOUT 40)
 endmacro()
 
+# a test that is expected to fail when run with the given command line options
+macro(ethos_fail_test_opts file regex)
+  add_test(
+    NAME ${file}
+    COMMAND
+      ${CMAKE_COMMAND}
+      "-DTEST_BINARY=$<TARGET_FILE:ethos>"
+      "-DTEST_ARGS=${ARGN}"
+      "-DTEST_FILE=${CMAKE_CURRENT_LIST_DIR}/${file}"
+      "-DTEST_WORKDIR=${CMAKE_SOURCE_DIR}"
+      "-DEXPECT_REGEX=${regex}"
+      -P ${CMAKE_CURRENT_LIST_DIR}/expect_error.cmake
+  )
+  set_tests_properties(${file} PROPERTIES TIMEOUT 40)
+endmacro()
+
 # a test that is run with the given command line options
 macro(ethos_test_opts file)
   add_test(
@@ -241,6 +256,7 @@ endmacro()
 
 ethos_test_opts(max-code-point-unicode.eo --max-code-point=0x10FFFF)
 ethos_test_opts(max-code-point-ascii.eo --max-code-point=127)
+ethos_test_opts(let-no-capture.cpc --parse-let)
 
 add_test(
   NAME max-code-point-invalid-fail.eo
@@ -283,8 +299,10 @@ ethos_fail_test(reference-define-fun-capture-fail.eo
                 "The assumption @captured was not part of the referenced assertions")
 ethos_fail_test(reference-assert-after-check-sat-fail.eo
                 "The assumption @p1 was not part of the referenced assertions")
-ethos_fail_test(let-capture-fail.cpc
-                "is bound again in the scope of the let")
+ethos_fail_test_opts(let-capture-fail.cpc
+                     "is bound again in the scope of the let" --parse-let)
+ethos_fail_test(let-proof-fail.cpc
+                "let is not supported in proofs unless the option --parse-let is set")
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound again in the scope of the let")
 ethos_fail_test(reference-no-query-fail.eo

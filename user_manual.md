@@ -631,7 +631,7 @@ This means that the definition of `Q4` is also syntactically equivalent to the d
 
 Since variables are identified by their symbol and type, substituting a term into the body of a binder does not rename the variables of the binder.
 The macros `eo::define` and `define` rely on this: their substitution captures variables, e.g. `(forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y)))` is the term `(forall ((x Int)) (forall ((x Int)) (P x)))`.
-In contrast, `let` follows SMT-LIB, whose `let` does not capture variables.
+In contrast, `let`, which is supported in reference files and, with the option `--parse-let`, in proofs, follows SMT-LIB, whose `let` does not capture variables.
 Thus, using a symbol bound by `let` to a term with a free variable `x` in the scope of a binder of `x` that is inside the `let` is an error, e.g. `(forall ((x Int)) (let ((y (P x))) (forall ((x Int)) y)))`.
 In this case, the inner bound variable should be renamed.
 
@@ -2212,7 +2212,7 @@ They do not impact how signature files (*.eo) are parsed:
 - `--normalize-num`: treat numeral literals as syntax sugar for (integral) rational literals.
 - `--no-normalize-dec`: do not treat decimal literals as syntax sugar for rational literals.
 - `--no-normalize-hex`: do not treat hexadecimal literals as syntax sugar for binary literals.
-- `--no-parse-let`: do not treat `let` as a builtin symbol for specifying a macro.
+- `--parse-let`: treat `let` in proofs as a builtin symbol for specifying a macro. By default, `let` is not supported in proofs. It is always supported in reference files, following SMT-LIB.
 - `--reference-define-fun-ho`: in reference files, interpret a `define-fun` with parameters as the higher-order equality `(= f (lambda (x1 ... xn) t))` instead of the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
 
 Most of the above options can also be set via `set-option` commands within proofs or Eunoia scripts.

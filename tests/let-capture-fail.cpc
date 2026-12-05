@@ -1,6 +1,6 @@
 ; The let-bound symbol y is used in the scope of a binder of x, which is free
 ; in the term y is bound to. Since let does not rename bound variables, this
-; would capture x.
+; would capture x. let is enabled in proofs by --parse-let.
 (include "binder-capture-signature.eo")
 
 (assume @p0 (forall ((x Int)) (let ((y (P x))) (forall ((x Int)) y))))
