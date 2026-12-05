@@ -201,6 +201,7 @@ set(ethos_test_file_list
     require-proof-of-false.eo
     overload-define-lambda.eo
     concat-width-max.eo
+    overload-param-nil.eo
 )
 
 macro(ethos_test file)
