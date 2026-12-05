@@ -1,4 +1,0 @@
-; Eunoia builtins such as eo::add are not supported in reference files, even
-; as quoted symbols.
-(include "reference-definitions-signature.eo")
-(reference "reference-eo-symbol.smt2")

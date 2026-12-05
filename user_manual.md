@@ -2126,8 +2126,6 @@ The commands of the form `(check-sat-assuming (F1 ... Fn))` will likewise add `F
 The commands `(reset-assertions)` and `(reset)` discard all reference assertions collected so far.
 Other commands in `file.smt2` (e.g. `set-logic`, `set-option`, and so on) will be ignored.
 
-Reference files are SMT-LIB inputs, hence they may not use the Eunoia builtin symbols, i.e. those beginning with `eo::`, such as `eo::add` or `eo::define`. Using or declaring such a symbol, including as a quoted symbol like `|eo::add|`, in a reference file is an error.
-
 In reference files only, `(_ f i1 ... in)` is read as an SMT-LIB indexed identifier, that is, it denotes the same term as the application `(f i1 ... in)`.
 This is in contrast to Eunoia inputs, where `_` denotes higher-order application, which does not apply the desugaring policy of `f` (see [opaque arguments](#opaque)).
 The distinction matters for symbols whose arguments are marked `:opaque`, which is how the indexed operators of SMT-LIB are declared.

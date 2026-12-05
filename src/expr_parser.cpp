@@ -156,6 +156,8 @@ public:
   ParseCtx d_ctx;
   size_t d_nscopes;
   std::vector<Expr> d_args;
+  /** Is this frame an SMT-LIB let, as opposed to eo::define? */
+  bool d_isLet = false;
   /** The number of let terms this frame bound, see ExprParser::d_letTerms */
   size_t d_nletTerms = 0;
   /** The free variables of the let terms this frame bound */
@@ -199,11 +201,10 @@ Expr ExprParser::parseExpr()
           case Token::LET:
           case Token::EVAL_DEFINE:
           {
-            if (tok == Token::EVAL_DEFINE)
-            {
-              ensureNotEoSymbol("eo::define");
-            }
             pstack.emplace_back(ParseCtx::LET_NEXT_BIND);
+            // Only let, which is only lexed in reference files, is checked for
+            // capture. eo::define is a macro, for which capture is intended.
+            pstack.back().d_isLet = (tok == Token::LET);
             needsUpdateCtx = true;
             letBinders.emplace_back();
           }
@@ -568,9 +569,7 @@ Expr ExprParser::parseExpr()
             for (std::pair<std::string, Expr>& b : bs)
             {
               bind(b.first, b.second);
-              // In reference files, which only have let, check for capture.
-              // eo::define is a macro, for which capture is intended.
-              if (d_isReference)
+              if (sf.d_isLet)
               {
                 pushLetFreeVars(b.second, sf.d_letFreeVars);
                 sf.d_nletTerms++;
@@ -1313,7 +1312,6 @@ void ExprParser::unescapeString(std::string& s)
 
 Expr ExprParser::getVar(const std::string& name)
 {
-  ensureNotEoSymbol(name);
   Expr ret = d_state.getVar(name);
   if (ret.isNull())
   {
@@ -1471,20 +1469,8 @@ void ExprParser::ensureNoLetCapture(const std::vector<Expr>& vs)
   }
 }
 
-void ExprParser::ensureNotEoSymbol(const std::string& name)
-{
-  if (d_isReference && name.compare(0, 4, "eo::") == 0)
-  {
-    std::stringstream ss;
-    ss << "The symbol " << name
-       << " is not supported in reference files, which are SMT-LIB inputs";
-    d_lex.parseError(ss.str());
-  }
-}
-
 void ExprParser::bind(const std::string& name, Expr& e)
 {
-  ensureNotEoSymbol(name);
   if (!d_state.bind(name, e))
   {
     std::stringstream ss;

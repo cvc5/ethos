@@ -1,3 +1,0 @@
-; Symbols beginning with eo:: may not be declared in reference files.
-(include "reference-definitions-signature.eo")
-(reference "reference-eo-declare.smt2")

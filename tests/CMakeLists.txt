@@ -310,12 +310,6 @@ ethos_fail_test(let-binder-capture-reference-fail.eo
                 "is bound in the scope of a let whose term has it as a free variable")
 ethos_fail_test(let-unary-apply-reference-fail.eo
                 "Non-function b as head of APPLY")
-ethos_fail_test(reference-eo-symbol-fail.eo
-                "The symbol eo::add is not supported in reference files")
-ethos_fail_test(reference-eo-define-fail.eo
-                "The symbol eo::define is not supported in reference files")
-ethos_fail_test(reference-eo-declare-fail.eo
-                "The symbol eo::f is not supported in reference files")
 ethos_fail_test(paren-mismatch-fail.eo
                 "Mismatched parentheses in SMT-LIBv2 term")
 ethos_fail_test(reference-no-query-fail.eo

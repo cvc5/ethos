@@ -1,3 +1,0 @@
-; eo::define is not supported in reference files.
-(include "reference-definitions-signature.eo")
-(reference "reference-eo-define.smt2")

@@ -14,4 +14,6 @@
 ; the let-bound term binds x itself, so x is not free in it
 (assert (let ((y (forall ((x Int)) (P x)))) (forall ((x Int)) (= y (P x)))))
 (assert (let ((a!1 (forall ((x Int)) (P x)))) (= a!1 (forall ((x Int)) (= x a)))))
+; eo::define is a macro, which is not checked: here, y captures x
+(assert (forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y))))
 (check-sat)

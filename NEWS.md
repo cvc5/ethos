@@ -20,7 +20,6 @@ ethos 0.2.6
 - The datatypes declared in one `declare-datatypes` must have distinct names, following SMT-LIB.
 - Fixes crashes on builtin operators applied to too few arguments, and on several malformed literals and inputs.
 - Fixes a bug where deleting a term could remove other live terms from the term table, so that syntactically equal terms were treated as distinct.
-- Symbols beginning with `eo::`, e.g. `eo::add` or `eo::define`, are no longer supported in reference files, which are SMT-LIB inputs. Previously, they were interpreted as the Eunoia builtins, also when written as quoted symbols, e.g. `|eo::add|`.
 - `let` is no longer supported in proofs, which should use `define` or `eo::define` for shared subterms. The option `--no-parse-let` now only applies to reference files.
 - Fixes a bug in reference checking where `let` captured bound variables. Binding a variable inside a `let` whose term has that variable free is now an error, instead of possibly capturing the variable. Note that `eo::define` and `define` are macros and are not affected: substituting them in the scope of a binder captures the variable as before.
 - Fixes a bug where tab, carriage return and newline characters in string literals and quoted symbols were silently dropped, e.g. `"a<TAB>b"` was read as `"ab"`, and bound variables `|a<TAB>b|` and `|ab|` were identified. Following cvc5, these characters are now an error in string literals, where they must be encoded as escape sequences, e.g. `\u{9}` for tab. In quoted symbols, they are now kept.
