@@ -10,7 +10,6 @@
 
 #include <cctype>
 #include <iostream>
-#include <unordered_set>
 
 #include "base/check.h"
 #include "base/output.h"
@@ -1565,80 +1564,6 @@ Expr State::getBoundVar(const std::string& name, const Expr& type)
   // variables to be matched on.
   Expr ename = mkLiteral(Kind::STRING, name);
   return mkExpr(Kind::VARIABLE, {ename, type});
-}
-
-ExprValue* State::getBinderVarList(ExprValue* e) const
-{
-  // binders are applied to a variable list and a body, i.e. ((f vl) body)
-  if (e->getKind() != Kind::APPLY || e->getNumChildren() != 2)
-  {
-    return nullptr;
-  }
-  ExprValue* op = (*e)[0];
-  if (op->getKind() != Kind::APPLY || op->getNumChildren() != 2)
-  {
-    return nullptr;
-  }
-  if (getAttributeKind((*op)[0]) != Attr::BINDER)
-  {
-    return nullptr;
-  }
-  return (*op)[1];
-}
-
-bool State::binderVarListContains(ExprValue* vl, ExprValue* v)
-{
-  std::unordered_set<ExprValue*> visited;
-  std::vector<ExprValue*> visit{vl};
-  ExprValue* cur;
-  do
-  {
-    cur = visit.back();
-    visit.pop_back();
-    if (cur == v)
-    {
-      return true;
-    }
-    // do not traverse into variables, whose children are their name and type
-    if (cur->getKind() == Kind::VARIABLE || !visited.insert(cur).second)
-    {
-      continue;
-    }
-    visit.insert(visit.end(), cur->getChildren().begin(), cur->getChildren().end());
-  } while (!visit.empty());
-  return false;
-}
-
-bool State::hasFreeVar(const Expr& e, const Expr& v) const
-{
-  ExprValue* vv = v.getValue();
-  // Whether v is free in a term does not depend on the context it occurs in,
-  // so we can cache the terms we have visited.
-  std::unordered_set<ExprValue*> visited;
-  std::vector<ExprValue*> visit{e.getValue()};
-  ExprValue* cur;
-  do
-  {
-    cur = visit.back();
-    visit.pop_back();
-    if (cur == vv)
-    {
-      return true;
-    }
-    if (cur->getKind() == Kind::VARIABLE || !visited.insert(cur).second)
-    {
-      continue;
-    }
-    ExprValue* vl = getBinderVarList(cur);
-    if (vl != nullptr && binderVarListContains(vl, vv))
-    {
-      // v is bound in the body of this binder, and its occurrences in the
-      // variable list are not free
-      continue;
-    }
-    visit.insert(visit.end(), cur->getChildren().begin(), cur->getChildren().end());
-  } while (!visit.empty());
-  return false;
 }
 
 Expr State::getProofRule(const std::string& name) const

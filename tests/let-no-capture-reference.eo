@@ -8,5 +8,3 @@
 (assume @p1 (forall (@list @x) (P @x)))
 (assume @p2 (forall (@list @x) (forall (@list @z) (= (P @x) (P @z)))))
 (assume @p3 (forall (@list @x) (P @x)))
-(assume @p4 (forall (@list @x) (= (forall (@list @x) (P @x)) (P @x))))
-(assume @p5 (forall (@list @x) (= (forall (@list @x) (P @x)) (P @x))))

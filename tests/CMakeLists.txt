@@ -305,7 +305,7 @@ ethos_fail_test_opts(let-reference-fail.eo
                      "let is not supported in reference files when the option --no-parse-let is set"
                      --no-parse-let)
 ethos_fail_test(let-capture-reference-fail.eo
-                "is bound again in the scope of the let")
+                "is bound in the scope of a let whose term contains it")
 ethos_fail_test(reference-no-query-fail.eo
                 "Expected check-sat or check-sat-assuming in reference file")
 ethos_fail_test(reference-multiple-query-fail.eo

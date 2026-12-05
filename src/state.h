@@ -264,13 +264,6 @@ class State
    * same variable for the same name and type.
    */
   Expr getBoundVar(const std::string& name, const Expr& type);
-  /**
-   * Is the variable v (of kind VARIABLE) free in e? An occurrence of v is
-   * bound if it is in the body of an application of a binder, i.e. a function
-   * marked :binder, whose variable list contains v. Applications of functions
-   * marked :let-binder are conservatively treated as not binding anything.
-   */
-  bool hasFreeVar(const Expr& e, const Expr& v) const;
   /** Get the proof rule with the given name or nullptr if it does not exist */
   Expr getProofRule(const std::string& name) const;
   /**
@@ -384,14 +377,6 @@ class State
    * not match the number of variables of the lambda.
    */
   Expr mkBetaReduceInternal(const std::vector<ExprValue*>& children);
-  /**
-   * If e is an application of a binder (a function marked :binder) to a
-   * variable list and a body, return its variable list, otherwise return
-   * nullptr.
-   */
-  ExprValue* getBinderVarList(ExprValue* e) const;
-  /** Does the variable list vl of a binder contain the variable v? */
-  static bool binderVarListContains(ExprValue* vl, ExprValue* v);
   /**
    * Constructs a new expression from k and children, or returns a
    * previous one if the same call to mkExprInternal was made previously.

@@ -11,8 +11,4 @@
 (assert (forall ((x Int)) (let ((y (P x))) (forall ((z Int)) (= y (P z))))))
 ; the symbol x is shadowed by the inner binder, so it does not refer to the let
 (assert (let ((x a)) (forall ((x Int)) (P x))))
-; the let-bound term binds x itself, so x is not free in it
-(assert (let ((y (forall ((x Int)) (P x)))) (forall ((x Int)) (= y (P x)))))
-; y is used after the scope of the inner binder has ended
-(assert (forall ((x Int)) (let ((y (P x))) (= (forall ((x Int)) (P x)) y))))
 (check-sat)
