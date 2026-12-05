@@ -10,7 +10,9 @@
 
 #include <string.h>
 
+#include <algorithm>
 #include <iostream>
+#include <set>
 
 #include "base/check.h"
 #include "base/output.h"
@@ -154,6 +156,12 @@ public:
   ParseCtx d_ctx;
   size_t d_nscopes;
   std::vector<Expr> d_args;
+  /** Is this frame an SMT-LIB let, as opposed to eo::define? */
+  bool d_isLet = false;
+  /** The number of let terms this frame bound, see ExprParser::d_letTerms */
+  size_t d_nletTerms = 0;
+  /** The free variables of the let terms this frame bound */
+  std::vector<const ExprValue*> d_letFreeVars;
   void pop(State& s)
   {
     // process the scope change
@@ -194,6 +202,9 @@ Expr ExprParser::parseExpr()
           case Token::EVAL_DEFINE:
           {
             pstack.emplace_back(ParseCtx::LET_NEXT_BIND);
+            // Only let, which is only lexed in reference files, is checked for
+            // capture. eo::define is a macro, for which capture is intended.
+            pstack.back().d_isLet = (tok == Token::LET);
             needsUpdateCtx = true;
             letBinders.emplace_back();
           }
@@ -284,6 +295,7 @@ Expr ExprParser::parseExpr()
                     {
                       d_lex.parseError("Expected non-empty sorted variable list");
                     }
+                    ensureNoLetCapture(vs);
                     Expr vl = d_state.mkBinderList(v.getValue(), vs);
                     args.push_back(vl);
                   }
@@ -297,6 +309,12 @@ Expr ExprParser::parseExpr()
                     {
                       d_lex.parseError("Expected non-empty let list");
                     }
+                    std::vector<Expr> lvs;
+                    for (const std::pair<Expr, Expr>& ll : lls)
+                    {
+                      lvs.push_back(ll.first);
+                    }
+                    ensureNoLetCapture(lvs);
                     Expr vl = d_state.mkLetBinderList(v.getValue(), lls);
                     args.push_back(vl);
                   }
@@ -322,13 +340,13 @@ Expr ExprParser::parseExpr()
       // ------------------- close paren
       case Token::RPAREN:
       {
-        StackFrame& sf = pstack.back();
         // should only be here if we are expecting arguments
-        if (pstack.empty() || sf.d_ctx != ParseCtx::NEXT_ARG)
+        if (pstack.empty() || pstack.back().d_ctx != ParseCtx::NEXT_ARG)
         {
           d_lex.unexpectedTokenError(
               tok, "Mismatched parentheses in SMT-LIBv2 term");
         }
+        StackFrame& sf = pstack.back();
         // A function type requires a return type, i.e. (->) is not a term.
         if (sf.d_args.size() == 1 && sf.d_args[0] == d_state.getVar("->"))
         {
@@ -363,7 +381,7 @@ Expr ExprParser::parseExpr()
         }
         //typeCheck(ret);
         // pop the stack
-        sf.pop(d_state);
+        popFrame(sf);
         pstack.pop_back();
       }
       break;
@@ -551,6 +569,11 @@ Expr ExprParser::parseExpr()
             for (std::pair<std::string, Expr>& b : bs)
             {
               bind(b.first, b.second);
+              if (sf.d_isLet)
+              {
+                pushLetFreeVars(b.second, sf.d_letFreeVars);
+                sf.d_nletTerms++;
+              }
             }
             // done with the binders
             letBinders.pop_back();
@@ -561,7 +584,7 @@ Expr ExprParser::parseExpr()
         {
           // the let body is the returned term
           d_lex.eatToken(Token::RPAREN);
-          sf.pop(d_state);
+          popFrame(sf);
           pstack.pop_back();
         }
         break;
@@ -584,7 +607,7 @@ Expr ExprParser::parseExpr()
           d_lex.eatToken(Token::RPAREN);
           // finished parsing attributes, ret is either nullptr if implicit,
           // or the term we parsed as the body of the annotation.
-          sf.pop(d_state);
+          popFrame(sf);
           pstack.pop_back();
         }
         break;
@@ -1294,6 +1317,14 @@ Expr ExprParser::getVar(const std::string& name)
   {
     std::stringstream ss;
     ss << "Could not find symbol " << name;
+    if (name == "let" && !d_isSignature)
+    {
+      ss << ". Note that let is "
+         << (d_isReference ? "not supported in reference files when the "
+                             "option --no-parse-let is set"
+                           : "not supported in proofs")
+         << ".";
+    }
     d_lex.parseError(ss.str());
   }
   return ret;
@@ -1315,6 +1346,127 @@ Expr ExprParser::getProofRule(const std::string& name)
     d_lex.parseError(ss.str());
   }
   return v;
+}
+
+const std::vector<const ExprValue*>& ExprParser::getFreeVars(const Expr& t)
+{
+  std::vector<const ExprValue*> visit{t.getValue()};
+  do
+  {
+    const ExprValue* cur = visit.back();
+    if (d_freeVarCache.find(cur) != d_freeVarCache.end())
+    {
+      visit.pop_back();
+      continue;
+    }
+    if (cur->getKind() == Kind::VARIABLE)
+    {
+      d_freeVarCacheTerms.emplace_back(cur);
+      d_freeVarCache[cur] = {cur};
+      visit.pop_back();
+      continue;
+    }
+    // compute the free variables of the children first
+    bool childrenDone = true;
+    for (const ExprValue* c : cur->getChildren())
+    {
+      if (d_freeVarCache.find(c) == d_freeVarCache.end())
+      {
+        visit.push_back(c);
+        childrenDone = false;
+      }
+    }
+    if (!childrenDone)
+    {
+      continue;
+    }
+    visit.pop_back();
+    // keep cur alive while it is in the cache
+    d_freeVarCacheTerms.emplace_back(cur);
+    std::set<const ExprValue*> fvs;
+    // A binder application has the form ((f vl) body), where the variables
+    // of vl are bound in body. Applications of :let-binder are conservatively
+    // treated as not binding anything.
+    const ExprValue* op = cur->getNumChildren() == 2 ? (*cur)[0] : nullptr;
+    if (cur->getKind() == Kind::APPLY && op != nullptr
+        && op->getKind() == Kind::APPLY
+        && op->getNumChildren() == 2
+        && d_state.getAttributeKind((*op)[0]) == Attr::BINDER)
+    {
+      const std::vector<const ExprValue*>& bvs = d_freeVarCache[(*op)[1]];
+      for (const ExprValue* v : d_freeVarCache[(*cur)[1]])
+      {
+        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end())
+        {
+          fvs.insert(v);
+        }
+      }
+    }
+    else
+    {
+      for (const ExprValue* c : cur->getChildren())
+      {
+        const std::vector<const ExprValue*>& cfvs = d_freeVarCache[c];
+        fvs.insert(cfvs.begin(), cfvs.end());
+      }
+    }
+    d_freeVarCache[cur].assign(fvs.begin(), fvs.end());
+  } while (!visit.empty());
+  return d_freeVarCache[t.getValue()];
+}
+
+void ExprParser::pushLetFreeVars(const Expr& t,
+                                 std::vector<const ExprValue*>& fvs)
+{
+  d_letTerms.push_back(t);
+  for (const ExprValue* v : getFreeVars(t))
+  {
+    d_letFreeVarCount[v]++;
+    fvs.push_back(v);
+  }
+}
+
+void ExprParser::popFrame(StackFrame& sf)
+{
+  sf.pop(d_state);
+  for (const ExprValue* v : sf.d_letFreeVars)
+  {
+    std::unordered_map<const ExprValue*, size_t>::iterator it =
+        d_letFreeVarCount.find(v);
+    Assert(it != d_letFreeVarCount.end() && it->second > 0);
+    if (--it->second == 0)
+    {
+      d_letFreeVarCount.erase(it);
+    }
+  }
+  Assert(d_letTerms.size() >= sf.d_nletTerms);
+  d_letTerms.resize(d_letTerms.size() - sf.d_nletTerms);
+  // the cache is only used while a let is in scope
+  if (d_letTerms.empty() && !d_freeVarCache.empty())
+  {
+    d_freeVarCache.clear();
+    d_freeVarCacheTerms.clear();
+  }
+}
+
+void ExprParser::ensureNoLetCapture(const std::vector<Expr>& vs)
+{
+  if (d_letFreeVarCount.empty())
+  {
+    return;
+  }
+  for (const Expr& v : vs)
+  {
+    if (d_letFreeVarCount.find(v.getValue()) != d_letFreeVarCount.end())
+    {
+      std::stringstream ss;
+      ss << "The variable " << v
+         << " is bound in the scope of a let whose term has it as a free "
+            "variable. Since let does not rename bound variables, this may "
+            "capture the variable. Rename the bound variable.";
+      d_lex.parseError(ss.str());
+    }
+  }
 }
 
 void ExprParser::bind(const std::string& name, Expr& e)

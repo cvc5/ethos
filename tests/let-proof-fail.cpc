@@ -1,0 +1,3 @@
+; let is not supported in proofs
+(declare-const P Bool)
+(assume @p0 (let ((y P)) y))

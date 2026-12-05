@@ -1,0 +1,6 @@
+; let in a reference file must not capture a variable bound by a :let-binder
+(include "reference-definitions-signature.eo")
+(declare-const @Pair (-> Type Type Type))
+(declare-parameterized-const @pair ((U Type :implicit) (T Type :implicit)) (-> U T (@Pair U T)))
+(declare-parameterized-const L ((T Type :implicit)) (-> @List T T) :let-binder (@pair @list))
+(reference "let-binder-capture-reference.smt2")
