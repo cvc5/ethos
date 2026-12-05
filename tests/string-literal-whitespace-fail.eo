@@ -1,0 +1,4 @@
+; Like cvc5, whitespace other than space must be escaped in string literals.
+(declare-const String Type)
+(declare-consts <string> String)
+(define s () "a	b")

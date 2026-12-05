@@ -1,0 +1,4 @@
+; regression: a reference file must have a check-sat or check-sat-assuming
+(declare-const a Bool)
+(reference "reference-no-query.smt2")
+(assume @p0 a)
