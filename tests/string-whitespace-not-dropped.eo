@@ -1,0 +1,24 @@
+; Whitespace in quoted symbols is kept, not dropped, also in the names of
+; bound variables, which are stored as strings. Note that whitespace other than
+; space must be escaped in string literals, see string-literal-whitespace-fail.eo.
+(declare-const String Type)
+(declare-consts <string> String)
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const @List Type)
+(declare-const @list.nil @List)
+(declare-parameterized-const @list ((T Type :implicit)) (-> T @List @List) :right-assoc-nil @list.nil)
+(declare-const forall (-> @List Bool Bool) :binder @list)
+(declare-const P (-> Int Bool))
+
+(declare-rule check ((b Bool)) :args (b) :requires ((b true)) :conclusion true)
+
+; an escaped tab is a character of the string
+(define s1 () "a\u{9}b")
+(step @p0 true :rule check :args ((eo::not (eo::is_eq s1 "ab"))))
+(step @p1 true :rule check :args ((eo::is_eq (eo::len s1) 3)))
+
+; bound variables whose names differ only in whitespace are distinct
+(define F1 () (forall ((|a	b| Int)) (P |a	b|)))
+(define F2 () (forall ((|ab| Int)) (P |ab|)))
+(step @p2 true :rule check :args ((eo::not (eo::is_eq F1 F2))))

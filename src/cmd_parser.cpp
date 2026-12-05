@@ -81,6 +81,16 @@ CmdParser::CmdParser(Lexer& lex,
   d_statsEnabled = d_state.getOptions().d_stats;
 }
 
+void CmdParser::markReferenceQuery()
+{
+  if (!d_state.markReferenceQuery())
+  {
+    d_lex.parseError(
+        "Reference files with multiple check-sat or check-sat-assuming "
+        "commands are not supported");
+  }
+}
+
 Token CmdParser::nextCommandToken()
 {
   Token tok = d_lex.nextToken();
@@ -111,6 +121,13 @@ bool CmdParser::parseNextCommand()
   // if we are at the end of file, return the null command
   if (d_isFinished || d_lex.eatTokenChoice(Token::EOF_TOK, Token::LPAREN))
   {
+    // A reference file must have exactly one query, which is required to
+    // determine the set of reference assertions.
+    if (d_isReference && !d_state.hasReferenceQuery())
+    {
+      d_lex.parseError(
+          "Expected check-sat or check-sat-assuming in reference file", true);
+    }
     return false;
   }
   Token tok = nextCommandToken();
@@ -1049,6 +1066,9 @@ bool CmdParser::parseNextCommand()
     break;
     // (check-sat)
     case Token::CHECK_SAT:
+    {
+      markReferenceQuery();
+    }
     break;
     // (check-sat-assuming (<formula>*))
     case Token::CHECK_SAT_ASSUMING:
@@ -1062,6 +1082,7 @@ bool CmdParser::parseNextCommand()
         d_eparser.typeCheck(a, d_state.mkBoolType());
         d_state.addReferenceAssert(a);
       }
+      markReferenceQuery();
     }
     break;
     // (reset-assertions)

@@ -1,0 +1,4 @@
+; regression: a reference file may not have multiple queries
+(declare-const a Bool)
+(reference "reference-multiple-query.smt2")
+(assume @p0 a)
