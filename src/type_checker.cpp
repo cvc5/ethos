@@ -1993,7 +1993,7 @@ Expr TypeChecker::computeConstructorTermInternal(
     return ct;
   }
   Trace("type_checker") << "Determine constructor term for " << children[0]
-                        << " @ " << children[1] << std::endl;
+                        << std::endl;
   // if explicit parameters, then evaluate the constructor term
   if (children.size() == 1)
   {
