@@ -186,6 +186,8 @@ class ExprParser
   Expr getProofRule(const std::string& name);
   /** Bind, or throw error otherwise */
   void bind(const std::string& name, Expr& e);
+  /** Throw an error if we are parsing a reference file and name is eo::* */
+  void ensureNotEoSymbol(const std::string& name);
   /**
    * Ensure that none of the variables vs, which are being bound by a binder,
    * are free in the terms of the lets we are in the body of. Otherwise, uses
