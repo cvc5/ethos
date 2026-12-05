@@ -382,21 +382,13 @@ class State
    */
   Expr mkBetaReduceInternal(const std::vector<ExprValue*>& children);
   /**
-   * If e is an application of a binder (a function marked :binder or
-   * :let-binder) to a variable list and a body, return its variable list,
-   * otherwise return nullptr. For :let-binder, the variable list includes the
-   * terms the variables are bound to.
+   * If e is an application of a binder (a function marked :binder) to a
+   * variable list and a body, return its variable list, otherwise return
+   * nullptr.
    */
   ExprValue* getBinderVarList(ExprValue* e) const;
   /** Does the variable list vl of a binder contain the variable v? */
   static bool binderVarListContains(ExprValue* vl, ExprValue* v);
-  /**
-   * Return a variable that some argument of the beta-reduction of the lambda
-   * hd by ctx would be captured by, i.e. a variable v that is free in the
-   * argument for some parameter p, where p occurs in the body of hd in the
-   * scope of a binder of v. Returns nullptr if there is no such variable.
-   */
-  ExprValue* findBetaReduceCapture(ExprValue* hd, Ctx& ctx) const;
   /**
    * Constructs a new expression from k and children, or returns a
    * previous one if the same call to mkExprInternal was made previously.

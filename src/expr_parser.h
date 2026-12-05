@@ -278,6 +278,8 @@ class ExprParser
    * If name is bound by let to t, this ensures that no free variable of t
    * is bound by a binder whose scope we have entered since the let. Since
    * let does not rename bound variables, such a variable would be captured.
+   * Symbols bound by eo::define are not checked, since it is a macro, for
+   * which capture is the intended behavior.
    */
   void ensureLetNoCapture(const std::string& name, const Expr& t);
 };

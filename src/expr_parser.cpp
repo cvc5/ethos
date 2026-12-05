@@ -156,6 +156,11 @@ public:
   std::vector<Expr> d_args;
   /** The number of binder variables this frame pushed */
   size_t d_nbinderVars = 0;
+  /**
+   * Is this frame an SMT-LIB let, as opposed to eo::define? Only the former
+   * is checked for capture, see ExprParser::ensureLetNoCapture.
+   */
+  bool d_isLet = false;
   /** The symbols this frame bound by let */
   std::vector<std::string> d_letSymbols;
   void pop(State& s,
@@ -212,6 +217,7 @@ Expr ExprParser::parseExpr()
           case Token::EVAL_DEFINE:
           {
             pstack.emplace_back(ParseCtx::LET_NEXT_BIND);
+            pstack.back().d_isLet = (tok == Token::LET);
             needsUpdateCtx = true;
             letBinders.emplace_back();
           }
@@ -580,9 +586,12 @@ Expr ExprParser::parseExpr()
             for (std::pair<std::string, Expr>& b : bs)
             {
               bind(b.first, b.second);
-              d_letBindings[b.first].emplace_back(b.second,
-                                                  d_binderVars.size());
-              sf.d_letSymbols.push_back(b.first);
+              if (sf.d_isLet)
+              {
+                d_letBindings[b.first].emplace_back(b.second,
+                                                    d_binderVars.size());
+                sf.d_letSymbols.push_back(b.first);
+              }
             }
             // done with the binders
             letBinders.pop_back();

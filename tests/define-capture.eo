@@ -1,0 +1,14 @@
+; eo::define and define are macros: substituting into the scope of a binder
+; captures the variables of the substituted term, unlike let in proofs and
+; reference files, see let-capture-fail.cpc.
+(include "binder-capture-signature.eo")
+
+(declare-rule check ((b Bool)) :args (b) :requires ((b true)) :conclusion true)
+
+(define D () (forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y))))
+(define R ((y Bool)) (forall ((x Int)) y))
+(define E () (forall ((x Int)) (R (P x))))
+(define C () (forall ((x Int)) (forall ((x Int)) (P x))))
+
+(step @p0 true :rule check :args ((eo::is_eq D C)))
+(step @p1 true :rule check :args ((eo::is_eq E C)))

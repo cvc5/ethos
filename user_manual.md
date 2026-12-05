@@ -630,11 +630,10 @@ In the above example, `Q4` has `(@cons x)` as its first argument, where `x` was 
 This means that the definition of `Q4` is also syntactically equivalent to the definition of `Q1` and `Q2`.
 
 Since variables are identified by their symbol and type, substituting a term into the body of a binder does not rename the variables of the binder.
-Thus, Ethos rejects the two kinds of substitution performed by the parser when they would capture a variable, rather than changing the meaning of the term.
-First, a symbol bound by `eo::define` (or `let` in proofs and reference files) to a term with a free variable `x` may not be used in the scope of a binder of `x` that is inside the `eo::define`, e.g. `(forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y)))` is an error.
-Second, a definition may not be applied to an argument with a free variable `x` that occurs in its body in the scope of a binder of `x`, e.g. given `(define R ((y Bool)) (forall ((x Int)) y))`, the term `(forall ((x Int)) (R (P x)))` is an error.
-In both cases, the inner bound variable should be renamed.
-Note that binders given an explicit term as their variable list, e.g. `(forall xs F)` where `xs` and `F` are parameters, are not checked, since capturing the variables of `F` is the intended behavior in this case.
+The macros `eo::define` and `define` rely on this: their substitution captures variables, e.g. `(forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y)))` is the term `(forall ((x Int)) (forall ((x Int)) (P x)))`.
+In contrast, `let` follows SMT-LIB, whose `let` does not capture variables.
+Thus, using a symbol bound by `let` to a term with a free variable `x` in the scope of a binder of `x` that is inside the `let` is an error, e.g. `(forall ((x Int)) (let ((y (P x))) (forall ((x Int)) y)))`.
+In this case, the inner bound variable should be renamed.
 
 #### Let binder
 

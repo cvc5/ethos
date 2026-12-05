@@ -124,9 +124,8 @@ set(ethos_test_file_list
     reset-reference.cpc
     quoted-symbol-whitespace.eo
     string-whitespace-not-dropped.eo
-    let-no-capture.eo
     let-no-capture.cpc
-    define-no-capture.eo
+    define-capture.eo
     reference-attribute-no-value.eo
     skolemize-v1.eo
     skolemize-v2.eo
@@ -284,14 +283,10 @@ ethos_fail_test(reference-define-fun-capture-fail.eo
                 "The assumption @captured was not part of the referenced assertions")
 ethos_fail_test(reference-assert-after-check-sat-fail.eo
                 "The assumption @p1 was not part of the referenced assertions")
-ethos_fail_test(let-capture-fail.eo
-                "is bound again in the scope of the let")
 ethos_fail_test(let-capture-fail.cpc
                 "is bound again in the scope of the let")
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound again in the scope of the let")
-ethos_fail_test(define-capture-fail.eo
-                "Applying a definition would capture the variable")
 ethos_fail_test(reference-no-query-fail.eo
                 "Expected check-sat or check-sat-assuming in reference file")
 ethos_fail_test(reference-multiple-query-fail.eo
