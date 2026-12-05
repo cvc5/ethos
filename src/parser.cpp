@@ -11,9 +11,9 @@
 namespace ethos {
 
 Parser::Parser(State& s, bool isSignature, bool isReference)
-    // only (optionally) lex let when reference parsing, only lex Type if
-    // signature.
-    : d_lex(isReference && s.getOptions().d_parseLet, isSignature),
+    // only (optionally) lex let when reference parsing, only lex Type and
+    // eo:: symbols if signature.
+    : d_lex(isReference && s.getOptions().d_parseLet, isSignature, isSignature),
       d_state(s),
       d_eparser(d_lex, d_state, isSignature, isReference),
       d_cmdParser(d_lex, d_state, d_eparser, isSignature, isReference)

@@ -25,7 +25,7 @@ std::ostream& operator<<(std::ostream& o, const Span& l)
   return o << l.d_start << "-" << l.d_end;
 }
 
-Lexer::Lexer(bool lexLet, bool lexType)
+Lexer::Lexer(bool lexLet, bool lexType, bool lexEo)
     : d_lexLet(lexLet),
       d_lexType(lexType),
       d_isInteractive(false),
@@ -66,8 +66,11 @@ Lexer::Lexer(bool lexLet, bool lexType)
     d_charClass[ch] |= static_cast<uint32_t>(CharacterClass::SYMBOL_START);
     d_charClass[ch] |= static_cast<uint32_t>(CharacterClass::SYMBOL);
   }
-  // allowed to support eo::
-  d_charClass[':'] |= static_cast<uint32_t>(CharacterClass::SYMBOL);
+  // allowed to support eo::, if enabled
+  if (lexEo)
+  {
+    d_charClass[':'] |= static_cast<uint32_t>(CharacterClass::SYMBOL);
+  }
   // whitespace
   d_charClass[' '] |= static_cast<uint32_t>(CharacterClass::WHITESPACE);
   d_charClass['\t'] |= static_cast<uint32_t>(CharacterClass::WHITESPACE);

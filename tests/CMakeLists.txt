@@ -301,6 +301,14 @@ ethos_fail_test(reference-assert-after-check-sat-fail.eo
                 "The assumption @p1 was not part of the referenced assertions")
 ethos_fail_test(let-proof-fail.cpc
                 "let is not supported in proofs")
+ethos_fail_test(eo-proof-fail.cpc
+                "Eunoia builtin symbols .eo::. are not supported in proofs")
+ethos_fail_test(eo-define-proof-fail.cpc
+                "Eunoia builtin symbols .eo::. are not supported in proofs")
+ethos_fail_test(eo-reference-fail.eo
+                "Eunoia builtin symbols .eo::. are not supported in reference files")
+ethos_fail_test(define-reference-fail.eo
+                "Expected Eunoia command, got `define`")
 ethos_fail_test_opts(let-reference-fail.eo
                      "let is not supported in reference files when the option --no-parse-let is set"
                      --no-parse-let)
