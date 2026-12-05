@@ -1388,7 +1388,8 @@ const std::vector<const ExprValue*>& ExprParser::getFreeVars(const Expr& t)
     // of vl are bound in body. Applications of :let-binder are conservatively
     // treated as not binding anything.
     const ExprValue* op = cur->getNumChildren() == 2 ? (*cur)[0] : nullptr;
-    if (cur->getKind() == Kind::APPLY && op->getKind() == Kind::APPLY
+    if (cur->getKind() == Kind::APPLY && op != nullptr
+        && op->getKind() == Kind::APPLY
         && op->getNumChildren() == 2
         && d_state.getAttributeKind((*op)[0]) == Attr::BINDER)
     {

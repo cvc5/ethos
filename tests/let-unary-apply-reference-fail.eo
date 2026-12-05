@@ -1,0 +1,7 @@
+; A let term in a reference file may be an application with a single child,
+; here (_ b). The capture check of let must not crash on it; the term is
+; ill-typed, which is reported as usual.
+(include "reference-definitions-signature.eo")
+(declare-const b Bool)
+(define g () (_ b))
+(reference "let-unary-apply-reference.smt2")
