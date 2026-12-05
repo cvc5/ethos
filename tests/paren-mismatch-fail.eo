@@ -1,0 +1,2 @@
+; an unbalanced closing parenthesis in a term is an error
+(define x () ))

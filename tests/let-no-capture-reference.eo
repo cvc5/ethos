@@ -1,5 +1,6 @@
-; Uses of let in reference files that do not capture a variable. The
-; assertions with their lets expanded are assumptions.
+; Uses of let in reference files that do not capture a variable, and of
+; eo::define, which may. The assertions with their lets expanded are
+; assumptions.
 (include "reference-definitions-signature.eo")
 (reference "let-no-capture-reference.smt2")
 (define @x () (eo::var "x" Int))
@@ -8,3 +9,6 @@
 (assume @p1 (forall (@list @x) (P @x)))
 (assume @p2 (forall (@list @x) (forall (@list @z) (= (P @x) (P @z)))))
 (assume @p3 (forall (@list @x) (P @x)))
+(assume @p4 (forall (@list @x) (= (forall (@list @x) (P @x)) (P @x))))
+(assume @p5 (= (forall (@list @x) (P @x)) (forall (@list @x) (= @x a))))
+(assume @p6 (forall (@list @x) (forall (@list @x) (P @x))))

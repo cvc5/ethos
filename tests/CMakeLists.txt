@@ -305,7 +305,11 @@ ethos_fail_test_opts(let-reference-fail.eo
                      "let is not supported in reference files when the option --no-parse-let is set"
                      --no-parse-let)
 ethos_fail_test(let-capture-reference-fail.eo
-                "is bound in the scope of a let whose term contains it")
+                "is bound in the scope of a let whose term has it as a free variable")
+ethos_fail_test(let-binder-capture-reference-fail.eo
+                "is bound in the scope of a let whose term has it as a free variable")
+ethos_fail_test(paren-mismatch-fail.eo
+                "Mismatched parentheses in SMT-LIBv2 term")
 ethos_fail_test(reference-no-query-fail.eo
                 "Expected check-sat or check-sat-assuming in reference file")
 ethos_fail_test(reference-multiple-query-fail.eo

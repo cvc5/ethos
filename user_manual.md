@@ -632,7 +632,7 @@ This means that the definition of `Q4` is also syntactically equivalent to the d
 Since variables are identified by their symbol and type, substituting a term into the body of a binder does not rename the variables of the binder.
 The macros `eo::define` and `define` rely on this: their substitution captures variables, e.g. `(forall ((x Int)) (eo::define ((y (P x))) (forall ((x Int)) y)))` is the term `(forall ((x Int)) (forall ((x Int)) (P x)))`.
 In contrast, `let`, which is supported in reference files, follows SMT-LIB, whose `let` does not capture variables.
-Thus, to avoid capture, binding a variable `x` inside a `let` whose term contains `x` is an error, e.g. `(forall ((x Int)) (let ((y (P x))) (forall ((x Int)) y)))`.
+Thus, to avoid capture, binding a variable `x` inside a `let` whose term has `x` as a free variable is an error, e.g. `(forall ((x Int)) (let ((y (P x))) (forall ((x Int)) y)))`.
 This is conservative: it is an error even if the `let` is not used in the scope of the binder.
 In this case, the inner bound variable should be renamed.
 
