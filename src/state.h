@@ -109,13 +109,27 @@ class State
   bool includeFile(const std::string& s, bool isSignature, bool isReference, const Expr& referenceNf);
   /** add assumption */
   bool addAssumption(const Expr& a);
-  /** add reference assert */
+  /**
+   * Add reference assert. This is ignored if the reference file has already
+   * had its query, since the assertion is then not part of the query.
+   */
   void addReferenceAssert(const Expr& a);
   /**
    * Discard all reference assertions, as e.g. done by the smt2 command
-   * reset-assertions.
+   * reset-assertions. This is ignored if the reference file has already had
+   * its query.
    */
   void clearReferenceAsserts();
+  /**
+   * Called when a query, i.e. check-sat or check-sat-assuming, is parsed in a
+   * reference file, after the assumptions of the query are added as reference
+   * assertions. A reference file must have exactly one query: this returns
+   * false if it already had one. The commands after the query are parsed as
+   * usual, but have no effect on the reference assertions.
+   */
+  bool markReferenceQuery();
+  /** Has the reference file had its query? */
+  bool hasReferenceQuery() const;
   /**
    * Set type rule for literal kind k to t, returns false if the type rule for
    * k was already set to a different type.
@@ -468,6 +482,8 @@ class State
   std::unordered_set<const ExprValue*> d_referenceAsserts;
   /** Reference assert list */
   std::vector<Expr> d_referenceAssertList;
+  /** Has the reference file had its query? */
+  bool d_referenceHasQuery;
   //--------------------- garbage collection
   /** The current set of expression values to delete */
   std::vector<ExprValue*> d_toDelete;

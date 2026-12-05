@@ -37,6 +37,11 @@ class CmdParser
  protected:
   /** Next command token */
   Token nextCommandToken();
+  /**
+   * Notify the state that we parsed the query of a reference file, which
+   * throws a parse error if the reference file already had a query.
+   */
+  void markReferenceQuery();
   /** The lexer */
   Lexer& d_lex;
   /** The state */
@@ -55,11 +60,6 @@ class CmdParser
   bool d_isReference;
   /** Is finished */
   bool d_isFinished;
-  /**
-   * Whether we have parsed a query, i.e. check-sat or check-sat-assuming,
-   * which is only applicable to reference files.
-   */
-  bool d_hasQuery;
   /** Stats enabled? */
   bool d_statsEnabled;
 };

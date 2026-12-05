@@ -124,6 +124,7 @@ bool Options::setOption(const std::string& key, bool val)
 State::State(Options& opts, Stats& stats)
     : d_hashCounter(0),
       d_hasReference(false),
+      d_referenceHasQuery(false),
       d_inGarbageCollection(false),
       d_lastStepProvesFalseAtLevelZero(false),
       d_opts(opts),
@@ -263,6 +264,13 @@ State::~State() {}
 
 void State::reset(bool inReference)
 {
+  // In reference files, the commands after the query are not part of it,
+  // hence we ignore a reset after the query.
+  if (inReference && d_referenceHasQuery)
+  {
+    Trace("state") << "Ignore reset after the reference query" << std::endl;
+    return;
+  }
   // restore the builtin symbols, which are not removed by reset
   d_symTable = d_builtinSymTable;
   d_assumptions.clear();
@@ -278,6 +286,7 @@ void State::reset(bool inReference)
     // files may be included again, and a new reference may be given.
     d_includes.clear();
     d_hasReference = false;
+    d_referenceHasQuery = false;
     d_referenceNf = d_null;
   }
   if (d_plugin!=nullptr)
@@ -564,6 +573,13 @@ bool State::addAssumption(const Expr& a)
 
 void State::addReferenceAssert(const Expr& a)
 {
+  // assertions after the query are not part of it
+  if (d_referenceHasQuery)
+  {
+    Trace("state") << "Ignore reference assertion after the query: " << a
+                   << std::endl;
+    return;
+  }
   Expr aa = a;
   if (!d_referenceNf.isNull())
   {
@@ -576,9 +592,28 @@ void State::addReferenceAssert(const Expr& a)
 
 void State::clearReferenceAsserts()
 {
+  // the assertions of the query are not affected by commands after it
+  if (d_referenceHasQuery)
+  {
+    Trace("state") << "Ignore reset of reference assertions after the query"
+                   << std::endl;
+    return;
+  }
   d_referenceAsserts.clear();
   d_referenceAssertList.clear();
 }
+
+bool State::markReferenceQuery()
+{
+  if (d_referenceHasQuery)
+  {
+    return false;
+  }
+  d_referenceHasQuery = true;
+  return true;
+}
+
+bool State::hasReferenceQuery() const { return d_referenceHasQuery; }
 
 bool State::setLiteralTypeRule(Kind k, const Expr& t, std::ostream* out)
 {

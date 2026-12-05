@@ -34,8 +34,7 @@ CmdParser::CmdParser(Lexer& lex,
       d_eparser(eparser),
       d_isSignature(isSignature),
       d_isReference(isReference),
-      d_isFinished(false),
-      d_hasQuery(false)
+      d_isFinished(false)
 {
   // initialize the command tokens
   // commands supported in both inputs and proofs
@@ -82,6 +81,16 @@ CmdParser::CmdParser(Lexer& lex,
   d_statsEnabled = d_state.getOptions().d_stats;
 }
 
+void CmdParser::markReferenceQuery()
+{
+  if (!d_state.markReferenceQuery())
+  {
+    d_lex.parseError(
+        "Reference files with multiple check-sat or check-sat-assuming "
+        "commands are not supported");
+  }
+}
+
 Token CmdParser::nextCommandToken()
 {
   Token tok = d_lex.nextToken();
@@ -114,7 +123,7 @@ bool CmdParser::parseNextCommand()
   {
     // A reference file must have exactly one query, which is required to
     // determine the set of reference assertions.
-    if (d_isReference && !d_hasQuery)
+    if (d_isReference && !d_state.hasReferenceQuery())
     {
       d_lex.parseError(
           "Expected check-sat or check-sat-assuming in reference file", true);
@@ -122,39 +131,6 @@ bool CmdParser::parseNextCommand()
     return false;
   }
   Token tok = nextCommandToken();
-  // In reference files, the commands after the (single) query are not
-  // relevant to the query, hence we parse them as s-expressions and ignore
-  // them, apart from checking that there is not another query.
-  if (d_isReference && d_hasQuery)
-  {
-    switch (tok)
-    {
-      case Token::CHECK_SAT:
-      case Token::CHECK_SAT_ASSUMING:
-        d_lex.parseError(
-            "Reference files with multiple check-sat or check-sat-assuming "
-            "commands are not supported");
-        break;
-      case Token::EXIT: d_isFinished = true; break;
-      default:
-      {
-        // note we peek at most once per iteration, as required by the lexer
-        Token ptok = d_lex.peekToken();
-        while (ptok != Token::RPAREN)
-        {
-          if (ptok == Token::EOF_TOK)
-          {
-            d_lex.parseError("Expected s-expression");
-          }
-          d_eparser.parseSymbolicExpr();
-          ptok = d_lex.peekToken();
-        }
-      }
-      break;
-    }
-    d_lex.eatToken(Token::RPAREN);
-    return true;
-  }
   switch (tok)
   {
     // (assume <symbol> <term>)
@@ -1091,7 +1067,7 @@ bool CmdParser::parseNextCommand()
     // (check-sat)
     case Token::CHECK_SAT:
     {
-      d_hasQuery = true;
+      markReferenceQuery();
     }
     break;
     // (check-sat-assuming (<formula>*))
@@ -1106,7 +1082,7 @@ bool CmdParser::parseNextCommand()
         d_eparser.typeCheck(a, d_state.mkBoolType());
         d_state.addReferenceAssert(a);
       }
-      d_hasQuery = true;
+      markReferenceQuery();
     }
     break;
     // (reset-assertions)

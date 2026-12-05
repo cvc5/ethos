@@ -21,7 +21,7 @@ ethos 0.2.6
 - Fixes crashes on builtin operators applied to too few arguments, and on several malformed literals and inputs.
 - Fixes a bug where deleting a term could remove other live terms from the term table, so that syntactically equal terms were treated as distinct.
 - Fixes a bug where tab, carriage return and newline characters in string literals and quoted symbols were silently dropped, e.g. `"a<TAB>b"` was read as `"ab"`, and bound variables `|a<TAB>b|` and `|ab|` were identified. Following cvc5, these characters are now an error in string literals, where they must be encoded as escape sequences, e.g. `\u{9}` for tab. In quoted symbols, they are now kept.
-- Reference files are now required to contain exactly one `check-sat` or `check-sat-assuming` command. All commands after it are ignored, since they are not part of the query.
+- Reference files are now required to contain exactly one `check-sat` or `check-sat-assuming` command. The commands after it are parsed, but do not impact the reference assertions, since they are not part of the query.
 
 ethos 0.2.5
 ===========
