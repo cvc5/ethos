@@ -124,6 +124,8 @@ set(ethos_test_file_list
     reset-reference.cpc
     quoted-symbol-whitespace.eo
     string-whitespace-not-dropped.eo
+    define-capture.eo
+    let-no-capture-reference.eo
     reference-attribute-no-value.eo
     skolemize-v1.eo
     skolemize-v2.eo
@@ -227,6 +229,22 @@ macro(ethos_fail_test file regex)
   set_tests_properties(${file} PROPERTIES TIMEOUT 40)
 endmacro()
 
+# a test that is expected to fail when run with the given command line options
+macro(ethos_fail_test_opts file regex)
+  add_test(
+    NAME ${file}
+    COMMAND
+      ${CMAKE_COMMAND}
+      "-DTEST_BINARY=$<TARGET_FILE:ethos>"
+      "-DTEST_ARGS=${ARGN}"
+      "-DTEST_FILE=${CMAKE_CURRENT_LIST_DIR}/${file}"
+      "-DTEST_WORKDIR=${CMAKE_SOURCE_DIR}"
+      "-DEXPECT_REGEX=${regex}"
+      -P ${CMAKE_CURRENT_LIST_DIR}/expect_error.cmake
+  )
+  set_tests_properties(${file} PROPERTIES TIMEOUT 40)
+endmacro()
+
 # a test that is run with the given command line options
 macro(ethos_test_opts file)
   add_test(
@@ -281,6 +299,17 @@ ethos_fail_test(reference-define-fun-capture-fail.eo
                 "The assumption @captured was not part of the referenced assertions")
 ethos_fail_test(reference-assert-after-check-sat-fail.eo
                 "The assumption @p1 was not part of the referenced assertions")
+ethos_fail_test(let-proof-fail.cpc
+                "let is not supported in proofs")
+ethos_fail_test_opts(let-reference-fail.eo
+                     "let is not supported in reference files when the option --no-parse-let is set"
+                     --no-parse-let)
+ethos_fail_test(let-capture-reference-fail.eo
+                "is bound in the scope of a let whose term has it as a free variable")
+ethos_fail_test(let-binder-capture-reference-fail.eo
+                "is bound in the scope of a let whose term has it as a free variable")
+ethos_fail_test(paren-mismatch-fail.eo
+                "Mismatched parentheses in SMT-LIBv2 term")
 ethos_fail_test(reference-no-query-fail.eo
                 "Expected check-sat or check-sat-assuming in reference file")
 ethos_fail_test(reference-multiple-query-fail.eo

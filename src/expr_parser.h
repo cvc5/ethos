@@ -14,7 +14,11 @@
 #include "lexer.h"
 #include "attr.h"
 
+#include <unordered_map>
+
 namespace ethos {
+
+class StackFrame;
 
 /**
  * The smt2 term parser, which parses terms, sorts, symbol expressions
@@ -183,6 +187,28 @@ class ExprParser
   /** Bind, or throw error otherwise */
   void bind(const std::string& name, Expr& e);
   /**
+   * Ensure that none of the variables vs, which are being bound by a binder,
+   * are free in the terms of the lets we are in the body of. Otherwise, uses
+   * of the let in the scope of the binder would capture the variable. This is
+   * conservative, since it does not check whether the let is used there.
+   */
+  void ensureNoLetCapture(const std::vector<Expr>& vs);
+  /**
+   * Get the free variables of t, where the variables of binders (functions
+   * marked :binder) are bound in their body. Uses d_freeVarCache.
+   */
+  const std::vector<const ExprValue*>& getFreeVars(const Expr& t);
+  /**
+   * Called when t is bound by a let in a reference file. Adds the free
+   * variables of t to d_letFreeVarCount and to fvs.
+   */
+  void pushLetFreeVars(const Expr& t, std::vector<const ExprValue*>& fvs);
+  /**
+   * Pop the stack frame sf, which undoes its scopes and the let terms it
+   * bound.
+   */
+  void popFrame(StackFrame& sf);
+  /**
    * @return a variable from the free variables of e that is not in bvs if
    * one exists, or the null expression otherwise.
    */
@@ -252,6 +278,23 @@ class ExprParser
   std::map<std::string, Attr> d_strToAttr;
   /** Mapping symbols to literal kinds */
   std::map<std::string, Kind> d_strToLiteralKind;
+  //-------------------------- capture of let-bound terms
+  /**
+   * The terms bound by the lets we are parsing the body of, in reference
+   * files. Since let does not rename bound variables, a binder of a variable
+   * free in one of these terms is an error, see ensureNoLetCapture.
+   */
+  std::vector<Expr> d_letTerms;
+  /** The number of terms in d_letTerms that each variable is free in */
+  std::unordered_map<const ExprValue*, size_t> d_letFreeVarCount;
+  /**
+   * Cache for getFreeVars, which is cleared when no let is in scope, so that
+   * the free variables of nested let terms are computed once.
+   */
+  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>>
+      d_freeVarCache;
+  /** Keeps the terms of d_freeVarCache alive */
+  std::vector<Expr> d_freeVarCacheTerms;
 };
 
 }  // namespace cvc5
