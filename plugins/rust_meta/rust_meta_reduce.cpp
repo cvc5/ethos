@@ -1848,11 +1848,14 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
     to << "if let Some(found) = " << attempt(fn + "(s" + args + ")")
        << (group ? " { return Ok(Some(found)); }\n" : " { return Ok(found); }\n");
   };
-  // A program with many cases tries them in groups of four, the groups in
-  // groups of four, and so on, so that no function tries more than four
+  // A program with many cases tries them in groups of eight, the groups in
+  // groups of eight, and so on, so that no function tries more than eight
   // things in a row (each try nests the rest of its function twice in the
-  // Lean, see `close`).
-  const size_t groupSize = 4;
+  // Lean, see `close`: eight tries are sixteen levels). Groups of eight
+  // rather than four halve the group functions, which are in the mutual
+  // block of a program whose cases call it back, and Lean's
+  // `partial_fixpoint` takes time superlinear in the size of that block.
+  const size_t groupSize = 8;
   std::vector<std::string> level;
   // for the trace: what each entry of `level` tries, as JSON (its name and
   // the cases [lo, hi) it tries), and the groups written
