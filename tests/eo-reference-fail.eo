@@ -1,0 +1,3 @@
+; Eunoia builtin symbols are not supported in reference files
+(include "reference-definitions-signature.eo")
+(reference "eo-reference.smt2")
