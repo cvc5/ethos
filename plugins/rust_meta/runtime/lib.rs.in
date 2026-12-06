@@ -1312,7 +1312,7 @@ pub(crate) fn first_occurrences(xs: &[Term]) -> Vec<Term> {
     out
 }
 /// The terms of `ys` counted, as a multiset.
-fn multiset(ys: &[Term]) -> TermCounts {
+pub(crate) fn multiset(ys: &[Term]) -> TermCounts {
     let mut counts = TermCounts::new(ys.len());
     let mut i = 0;
     while i < ys.len() {
@@ -1320,6 +1320,17 @@ fn multiset(ys: &[Term]) -> TermCounts {
         i += 1;
     }
     counts
+}
+/// Takes one occurrence of `t` out of `counts`: whether one was left.
+pub(crate) fn take_one(counts: &mut TermCounts, t: Term) -> bool {
+    match counts.entry(t) {
+        Some(place) => {
+            let left = counts.count(place) > 0;
+            counts.remove_one(place);
+            left
+        }
+        None => false,
+    }
 }
 /// Takes each term of `xs` out of the multiset of `ys`. First: whether a
 /// term of `xs` is not in `ys` at all. Second: whether nothing of `ys` is

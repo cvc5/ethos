@@ -241,6 +241,71 @@ fn primitive_lists_preserve_order_and_multiplicity() {
     }
 }
 
+/// What `eo::list_diff` (`paired` false) and `eo::list_inter` (true) keep
+/// of `xs`, as Ethos computes them: each element of `xs` is looked for in
+/// what is left of `ys`, and a find uses that occurrence up.
+fn select_reference(xs: &[u32], ys: &[u32], paired: bool) -> Vec<u32> {
+    let mut left = ys.to_vec();
+    let mut out = Vec::new();
+    for &x in xs {
+        let found = match left.iter().position(|&y| y == x) {
+            Some(i) => {
+                left.remove(i);
+                true
+            }
+            None => false,
+        };
+        if found == paired {
+            out.push(x);
+        }
+    }
+    out
+}
+
+#[test]
+fn list_diff_and_inter_pair_each_occurrence_once() {
+    let mut s = Store::default();
+    let op = n(&mut s, "or", &[]);
+    let nil = s.boolean(false).unwrap();
+    let list = |s: &mut Store, elems: &[u32]| {
+        let mut l = nil;
+        for &e in elems.iter().rev() {
+            let e = s.numeral(Integer::from(e)).unwrap();
+            l = s.builtin(EvalOp::Cons, &[op, e, l]).unwrap();
+        }
+        l
+    };
+    let cases: [(&[u32], &[u32]); 7] = [
+        (&[1, 2, 1, 3, 1], &[4, 1, 2, 2, 1, 5, 1, 1]),
+        (&[1, 1, 2, 3], &[1, 3, 3]),
+        (&[1, 1, 2, 3], &[]),
+        (&[], &[1, 2]),
+        (&[2, 1, 2, 1], &[1, 2]),
+        (&[5, 6, 7], &[7, 6, 5, 5, 6, 7, 8]),
+        (&[3, 3, 3], &[9, 3, 8, 7, 3]),
+    ];
+    for (xs, ys) in cases {
+        let xl = list(&mut s, xs);
+        let yl = list(&mut s, ys);
+        for (op_kind, paired) in [(EvalOp::ListDiff, false), (EvalOp::ListInter, true)] {
+            let expected = list(&mut s, &select_reference(xs, ys, paired));
+            assert_eq!(
+                s.builtin(op_kind, &[op, xl, yl]),
+                Ok(expected),
+                "{op_kind:?} of {xs:?} and {ys:?}"
+            );
+        }
+    }
+    // Stuck unless both are lists of the operator.
+    let stuck = s.stuck();
+    let xl = list(&mut s, &[1, 2]);
+    let one = s.numeral(Integer::from(1u32)).unwrap();
+    for op_kind in [EvalOp::ListDiff, EvalOp::ListInter] {
+        assert_eq!(s.builtin(op_kind, &[op, xl, one]), Ok(stuck));
+        assert_eq!(s.builtin(op_kind, &[op, one, xl]), Ok(stuck));
+    }
+}
+
 #[test]
 fn resource_exhaustion_is_an_error() {
     let mut s = Store::new(Limits {
