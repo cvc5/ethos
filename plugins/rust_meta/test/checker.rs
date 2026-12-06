@@ -307,6 +307,87 @@ fn list_diff_and_inter_pair_each_occurrence_once() {
 }
 
 #[test]
+fn kept_list_ends_answer_as_the_walk_does() {
+    // `eo::cons` and `eo::list_concat` walk a list to its nil, and the walk
+    // keeps where the list ends, so that a list built onto one walked before
+    // is walked only as far as the part that is new. Each answer, and where
+    // the limit on a walk's steps fails it, is that of a store that has kept
+    // nothing: the same list built with `apply`, in a new store.
+    fn build(s: &mut Store, op: Term, ks: &[u32]) -> Term {
+        let mut l = s.boolean(false).unwrap();
+        for &k in ks.iter().rev() {
+            let e = s.numeral(Integer::from(k)).unwrap();
+            let g = s.apply(op, e).unwrap();
+            l = s.apply(g, l).unwrap();
+        }
+        l
+    }
+    fn num(s: &mut Store, k: u32) -> Term {
+        s.numeral(Integer::from(k)).unwrap()
+    }
+    // The limit on calls is also the limit on the steps of one walk.
+    for calls in [20u64, 21] {
+        let limits = || Limits {
+            calls,
+            ..Limits::default()
+        };
+        for len in calls - 3..=calls + 1 {
+            let ks: Vec<u32> = (0..len as u32).collect();
+            let mut longer = vec![1000];
+            longer.extend(&ks);
+            let mut longest = vec![1001];
+            longest.extend(&longer);
+            let mut joined = vec![2000, 2001];
+            joined.extend(&longer);
+            // Built onto a list walked before: `cons` keeps where `list`
+            // ends, and the second `cons` and the `concat` find it.
+            let mut warm = Store::new(limits());
+            let op = n(&mut warm, "or", &[]);
+            let list = build(&mut warm, op, &ks);
+            let e = num(&mut warm, 1000);
+            let first = warm.builtin(EvalOp::Cons, &[op, e, list]);
+            // Without anything kept.
+            let mut cold = Store::new(limits());
+            let cold_op = n(&mut cold, "or", &[]);
+            let cold_list = build(&mut cold, cold_op, &ks);
+            let e = num(&mut cold, 1000);
+            let cold_first = cold.builtin(EvalOp::Cons, &[cold_op, e, cold_list]);
+            let first = match (first, cold_first) {
+                (Ok(t), Ok(_)) => t,
+                (Err(a), Err(b)) => {
+                    assert_eq!(a, b);
+                    continue;
+                }
+                (a, b) => panic!("cons, {calls} calls, {len}: {a:?} {b:?}"),
+            };
+            assert_eq!(first, build(&mut warm, op, &longer));
+            let mut fresh = Store::new(limits());
+            let fresh_op = n(&mut fresh, "or", &[]);
+            let fresh_list = build(&mut fresh, fresh_op, &longer);
+            let e = num(&mut warm, 1001);
+            let second = warm.builtin(EvalOp::Cons, &[op, e, first]);
+            let e = num(&mut fresh, 1001);
+            let fresh_second = fresh.builtin(EvalOp::Cons, &[fresh_op, e, fresh_list]);
+            match (second, fresh_second) {
+                (Ok(t), Ok(_)) => assert_eq!(t, build(&mut warm, op, &longest)),
+                (Err(a), Err(b)) => assert_eq!(a, b),
+                (a, b) => panic!("cons, {calls} calls, {len}: {a:?} {b:?}"),
+            }
+            let front = build(&mut warm, op, &[2000, 2001]);
+            let concat = warm.builtin(EvalOp::ListConcat, &[op, front, first]);
+            let fresh_front = build(&mut fresh, fresh_op, &[2000, 2001]);
+            let fresh_concat =
+                fresh.builtin(EvalOp::ListConcat, &[fresh_op, fresh_front, fresh_list]);
+            match (concat, fresh_concat) {
+                (Ok(t), Ok(_)) => assert_eq!(t, build(&mut warm, op, &joined)),
+                (Err(a), Err(b)) => assert_eq!(a, b),
+                (a, b) => panic!("concat, {calls} calls, {len}: {a:?} {b:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn resource_exhaustion_is_an_error() {
     let mut s = Store::new(Limits {
         calls: 0,
