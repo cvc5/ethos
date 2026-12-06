@@ -210,6 +210,14 @@ pub struct Store {
     /// steps (the list's end being at depth zero). Which such `j` is chosen
     /// only affects speed.
     state_jumps: Vec<(u32, Term)>,
+    /// Where lists end, for `eo::cons` and `eo::list_concat`, indexed by
+    /// term handle. The entry of an application `(f x) rest`, once computed,
+    /// is the number of applications of `f` down the list from it (its
+    /// elements, never 0, so 0 means "not computed") and the term they end
+    /// in: what `list_end` reaches walking that list of `f`, which nests to
+    /// the right, from the handle. The terms never change, so an entry stays
+    /// right as the store grows; it is only written by `list_end`.
+    list_ends: Vec<(u32, Term)>,
     /// The handles of the constants (the constructors without fields),
     /// indexed by constructor code: what `constant` found the last time, so
     /// that it need not search the table again. An entry is only a guess,
@@ -236,6 +244,7 @@ impl Store {
             calls: 0,
             depth: 0,
             state_jumps: Vec::new(),
+            list_ends: Vec::new(),
             constants: vec![0; CONSTRUCTOR_COUNT],
         };
         store.place(Term(0), hash);
@@ -1312,7 +1321,7 @@ pub(crate) fn first_occurrences(xs: &[Term]) -> Vec<Term> {
     out
 }
 /// The terms of `ys` counted, as a multiset.
-fn multiset(ys: &[Term]) -> TermCounts {
+pub(crate) fn multiset(ys: &[Term]) -> TermCounts {
     let mut counts = TermCounts::new(ys.len());
     let mut i = 0;
     while i < ys.len() {
@@ -1320,6 +1329,17 @@ fn multiset(ys: &[Term]) -> TermCounts {
         i += 1;
     }
     counts
+}
+/// Takes one occurrence of `t` out of `counts`: whether one was left.
+pub(crate) fn take_one(counts: &mut TermCounts, t: Term) -> bool {
+    match counts.entry(t) {
+        Some(place) => {
+            let left = counts.count(place) > 0;
+            counts.remove_one(place);
+            left
+        }
+        None => false,
+    }
 }
 /// Takes each term of `xs` out of the multiset of `ys`. First: whether a
 /// term of `xs` is not in `ys` at all. Second: whether nothing of `ys` is
