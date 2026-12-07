@@ -17,7 +17,15 @@ namespace ethos {
 class RustMetaReduce : public MetaReducePlugin
 {
  public:
-  explicit RustMetaReduce(State& s);
+  /**
+   * @param uncached Programs whose results are not to be cached although
+   * they would be (see selectCaches): it is an error to name another.
+   * @param cached Programs whose results are to be cached although they
+   * would not be, which have a term argument and no checking state.
+   */
+  explicit RustMetaReduce(State& s,
+                          const std::set<std::string>& uncached = {},
+                          const std::set<std::string>& cached = {});
   void defineProgram(const Expr& v, const Expr& prog) override;
   void define(const std::string& name, const Expr& e) override;
   bool echo(const std::string& msg) override;
@@ -120,6 +128,9 @@ class RustMetaReduce : public MetaReducePlugin
   std::set<std::string> d_leftAssoc;
   std::map<std::string, CacheKind> d_cacheKinds;
   std::map<std::string, size_t> d_programIds;
+  /** The programs the generator is told not to cache, and to cache. */
+  std::set<std::string> d_uncached;
+  std::set<std::string> d_cached;
 };
 
 }  // namespace ethos

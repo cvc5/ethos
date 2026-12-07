@@ -426,6 +426,11 @@ class Pipeline:
         # value of the constant eo::max_code_point is. None leaves it the
         # default of SMT-LIB.
         self.max_code_point: Optional[str] = None
+        # The programs the rust stage is not to cache the results of
+        # (ethos-eoc --rust-no-cache).
+        self.rust_no_cache: list[str] = []
+        # And those it is to cache although it would not (--rust-cache).
+        self.rust_cache: list[str] = []
         self.stage_out_dir = self.final_out_dir
         self.plugin_out_dir = self.build_dir / "out" / "plugins"
 
@@ -995,7 +1000,10 @@ class Pipeline:
         # fewer files) must not be part of the checker.
         if generated.exists():
             shutil.rmtree(generated)
-        self.ethos(["--plugin.rust-meta", self.binary_path_arg(final_defs)],
+        self.ethos(["--plugin.rust-meta",
+                    *(f"--rust-no-cache={name}" for name in self.rust_no_cache),
+                    *(f"--rust-cache={name}" for name in self.rust_cache),
+                    self.binary_path_arg(final_defs)],
                    quiet=True)
         destination = self.final_out_dir / "rust"
         if destination.exists():
@@ -1276,6 +1284,27 @@ def main(argv: list[str]) -> int:
     rust = subparsers.add_parser("rust", help="Emit a standalone Rust checker without a parser.")
     add_common_args(rust)
     rust.add_argument("input")
+    rust.add_argument(
+        "--no-cache",
+        action="append",
+        default=[],
+        metavar="PROGRAM",
+        help=(
+            "A program whose results the checker is not to cache, although "
+            "it would (see plugins/rust_meta/README.md, Evaluation caches). "
+            "May be given more than once."
+        ),
+    )
+    rust.add_argument(
+        "--cache",
+        action="append",
+        default=[],
+        metavar="PROGRAM",
+        help=(
+            "A program with a term argument whose results the checker is to "
+            "cache, although it would not. May be given more than once."
+        ),
+    )
 
     desugar = subparsers.add_parser("desugar", help="Generate a desugared EO file.")
     add_common_args(desugar)
@@ -1451,6 +1480,8 @@ def main(argv: list[str]) -> int:
                 calc_name=args.calc_name,
             )
         elif args.command == "rust":
+            pipeline.rust_no_cache = list(args.no_cache)
+            pipeline.rust_cache = list(args.cache)
             pipeline.run_rust(args.input, build_first=False)
         elif args.command == "desugar":
             pipeline.run_desugar(args.input, build_first=False,
