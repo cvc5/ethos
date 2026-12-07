@@ -851,6 +851,24 @@ void LeanMetaReduce::printCaseDefs(const Expr& v, const Expr& prog)
                  << std::endl;
       continue;
     }
+    // The arguments whose pattern is a rule: a case of a program over the
+    // rules (as $eo_cmd_step_proven) tests the rule first, by equality, and
+    // matches only the other arguments, so that its match does not take
+    // cases over the whole rule type.
+    std::vector<size_t> rulePos;
+    for (size_t j = 1; j < nargs; j++)
+    {
+      if (hd[j].getKind() != Kind::PARAM
+          && getTypeMetaKind(vt[j - 1]) == MetaKind::CHECKER_RULE)
+      {
+        rulePos.push_back(j);
+      }
+    }
+    if (!rulePos.empty())
+    {
+      printRuleCaseDef(hd, conds, ret.str(), rulePos, tmk);
+      continue;
+    }
     d_caseDefs << std::endl << "  | ";
     bool general = true;
     for (size_t j = 1; j < nargs; j++)
@@ -885,6 +903,92 @@ void LeanMetaReduce::printCaseDefs(const Expr& v, const Expr& prog)
     }
     d_caseDefs << std::endl;
   }
+}
+
+void LeanMetaReduce::printRuleCaseDef(const Expr& hd,
+                                      const std::vector<Expr>& conds,
+                                      const std::string& ret,
+                                      const std::vector<size_t>& rulePos,
+                                      MetaKind tmk)
+{
+  size_t nargs = hd.getNumChildren();
+  // the parameters: a rule's and a pattern's are named here, a parameter
+  // keeps its name
+  std::vector<std::string> names(nargs);
+  std::vector<size_t> matched;
+  for (size_t j = 1; j < nargs; j++)
+  {
+    if (std::find(rulePos.begin(), rulePos.end(), j) != rulePos.end())
+    {
+      names[j] = "__eo_r" + std::to_string(j);
+    }
+    else if (hd[j].getKind() == Kind::PARAM)
+    {
+      std::stringstream ss;
+      printEmbTerm(hd[j], ss, tmk, false);
+      names[j] = ss.str();
+    }
+    else
+    {
+      names[j] = "__eo_a" + std::to_string(j);
+      matched.push_back(j);
+    }
+  }
+  d_caseDefs << " :=" << std::endl << "  fun";
+  for (size_t j = 1; j < nargs; j++)
+  {
+    d_caseDefs << " " << names[j];
+  }
+  d_caseDefs << " =>";
+  for (size_t j : rulePos)
+  {
+    d_caseDefs << " if " << names[j] << " = ";
+    printEmbTerm(hd[j], d_caseDefs, tmk, false);
+    d_caseDefs << " then";
+  }
+  d_caseDefs << std::endl << "    ";
+  if (!matched.empty())
+  {
+    d_caseDefs << "(match ";
+    for (size_t k = 0; k < matched.size(); k++)
+    {
+      d_caseDefs << (k > 0 ? ", " : "") << names[matched[k]];
+    }
+    d_caseDefs << " with" << std::endl << "    | ";
+    for (size_t k = 0; k < matched.size(); k++)
+    {
+      d_caseDefs << (k > 0 ? ", " : "");
+      printEmbTerm(hd[matched[k]], d_caseDefs, tmk, false);
+    }
+    d_caseDefs << " => ";
+  }
+  for (const Expr& c : conds)
+  {
+    d_caseDefs << "if ";
+    printEmbTerm(c[0], d_caseDefs, tmk, false);
+    d_caseDefs << " = ";
+    printEmbTerm(c[1], d_caseDefs, tmk, false);
+    d_caseDefs << " then ";
+  }
+  d_caseDefs << "some (" << ret << ")";
+  for (size_t k = 0; k < conds.size(); k++)
+  {
+    d_caseDefs << " else none";
+  }
+  if (!matched.empty())
+  {
+    d_caseDefs << std::endl << "    | ";
+    for (size_t k = 0; k < matched.size(); k++)
+    {
+      d_caseDefs << (k > 0 ? ", _" : "_");
+    }
+    d_caseDefs << " => none)";
+  }
+  for (size_t k = 0; k < rulePos.size(); k++)
+  {
+    d_caseDefs << " else none";
+  }
+  d_caseDefs << std::endl << std::endl;
 }
 
 void LeanMetaReduce::finalizeProgram(const Expr& v,
