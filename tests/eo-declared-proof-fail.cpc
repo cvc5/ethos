@@ -1,0 +1,3 @@
+; Eunoia builtin symbols are not supported in proofs, even when eo is declared
+(declare-const eo Bool)
+(assume @p0 (eo::not eo))

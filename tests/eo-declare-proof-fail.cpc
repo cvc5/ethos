@@ -1,0 +1,2 @@
+; symbols beginning with eo:: cannot be declared in proofs
+(declare-const eo::x Bool)
