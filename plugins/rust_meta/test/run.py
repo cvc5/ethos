@@ -11,6 +11,31 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def check_cache_options(build_dir, signature, temp):
+    """--no-cache and --cache override which programs are cached, and naming
+    a program that either would not change is an error."""
+    def generate(name, *options):
+        out = temp / name
+        result = subprocess.run([sys.executable, str(ROOT / "tools/eoc/driver.py"),
+                                 "rust", "--build-dir", str(build_dir), "--no-build",
+                                 "--final-out-dir", str(out), *options, str(signature)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        return out, result
+
+    out, result = generate("options", "--no-cache", "$eo_prog_dag", "--cache", "$eo_prog_nonlin")
+    assert result.returncode == 0, result.stderr
+    with (out / "rust/caches.tsv").open() as f:
+        policies = {row["source"]: row["cache"] for row in csv.DictReader(f, delimiter="\t")}
+    assert policies["$eo_prog_dag"] == "none"
+    assert policies["$eo_prog_nonlin"] == "program"
+    assert policies["$eo_prog_dag_false"] == "program"
+    for name, options, message in [
+            ("uncached", ["--no-cache", "$eo_prog_nonlin"], "--rust-no-cache names $eo_prog_nonlin"),
+            ("cached", ["--cache", "$eo_prog_dag"], "--rust-cache names $eo_prog_dag")]:
+        _, result = generate(name, *options)
+        assert result.returncode != 0 and message in result.stderr, (name, result.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", default=ROOT / "build-eoc", type=Path)
@@ -49,6 +74,7 @@ def main():
                          "$eo_prog_mutual_a", "$eo_prog_mutual_b"]:
                 assert policies[name] == "program", name
             assert policies["$eo_prog_nonlin"] == "none"
+            check_cache_options(args.build_dir.resolve(), signature, out)
         assert 's.builtin_core(EvalOp::Add' in source or 's.builtin_list(EvalOp::ListConcat' in source
         assert "EO program \"$eo_add\"" not in source
         assert not any(p.name.lower().startswith("parser") for p in crate.rglob("*"))

@@ -1,0 +1,6 @@
+; declare-rule is only supported in signatures
+(declare-rule refl ((x Bool))
+  :premises ()
+  :args (x)
+  :conclusion (= x x)
+)

@@ -25,6 +25,7 @@
 
 #include <iostream>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -63,7 +64,9 @@ std::unique_ptr<Plugin> createPlugin(const std::string& name,
                                      bool generateParser,
                                      const std::string& defsFile,
                                      const std::string& smtDefsFile,
-                                     const std::string& leanConfigFile)
+                                     const std::string& leanConfigFile,
+                                     const std::set<std::string>& uncached,
+                                     const std::set<std::string>& cached)
 {
   if (name == "desugar")
   {
@@ -88,7 +91,7 @@ std::unique_ptr<Plugin> createPlugin(const std::string& name,
   }
   if (name == "rust-meta")
   {
-    return std::make_unique<RustMetaReduce>(s);
+    return std::make_unique<RustMetaReduce>(s, uncached, cached);
   }
   if (name == "trim-defs")
   {
@@ -122,6 +125,8 @@ int main(int argc, char* argv[])
   std::string defsFile;
   std::string smtDefsFile;
   std::string leanConfigFile;
+  std::set<std::string> uncached;
+  std::set<std::string> cached;
   // the list of includes and whether they were an include or reference
   std::vector<std::pair<std::string, bool>> includes;
   size_t i = 1;
@@ -168,6 +173,19 @@ int main(int argc, char* argv[])
       // compiler cannot derive, namely why each of its recursive programs
       // terminates. It is read by the lean-meta plugin alone.
       leanConfigFile = arg.substr(14);
+      continue;
+    }
+    if (arg.compare(0, 16, "--rust-no-cache=") == 0)
+    {
+      // A program the rust-meta plugin is not to cache the results of,
+      // although it would: one whose lookups cost more than they save.
+      uncached.insert(arg.substr(16));
+      continue;
+    }
+    if (arg.compare(0, 13, "--rust-cache=") == 0)
+    {
+      // A program it is to cache the results of, although it would not.
+      cached.insert(arg.substr(13));
       continue;
     }
     if (arg.compare(0, 17, "--max-code-point=") == 0)
@@ -265,6 +283,11 @@ int main(int argc, char* argv[])
   {
     EO_FATAL() << "Error: --lean-config requires --plugin.lean-meta";
   }
+  if ((!uncached.empty() || !cached.empty()) && pluginName != "rust-meta")
+  {
+    EO_FATAL() << "Error: --rust-no-cache and --rust-cache require "
+                  "--plugin.rust-meta";
+  }
   // A compiled signature refers to the maximum code point rather than to the
   // value it has here, so that what it compiles to is what says the maximum.
   // Each plugin hence sees eo::max_code_point as a constant of its own, which
@@ -278,7 +301,7 @@ int main(int argc, char* argv[])
   {
     plugin =
         createPlugin(pluginName, s, generateParser, defsFile, smtDefsFile,
-                     leanConfigFile);
+                     leanConfigFile, uncached, cached);
     // note the plugin must be set before any file is included, so that it
     // receives callbacks during parsing
     s.setPlugin(plugin.get());
