@@ -62,7 +62,7 @@ cmake --build "$generator_build" --target ethos --parallel
 echo "[2/3] Generating $generated_source"
 (
   cd "$output_dir"
-  "$generator_build/bin/ethos" "$signature_path"
+  "$generator_build/bin/ethos" --parse-signature "$signature_path"
 )
 
 echo "[3/3] Building ethos with the executor plugin"

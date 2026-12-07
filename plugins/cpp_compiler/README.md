@@ -48,7 +48,7 @@ The build type is `release` by default and may be `release` or `debug`.
 Run the resulting checker exactly like the normal checker:
 
 ```sh
-build/cpp_compiler_custom/ethos path/to/proof.eo
+build/cpp_compiler_custom/ethos path/to/proof.pf
 ```
 
 The proof should contain its normal `(include "path/to/signature.eo")`
@@ -89,7 +89,7 @@ unambiguous:
 ```sh
 mkdir -p build/cpp-generated
 cd build/cpp-generated
-../cpp-generator/bin/ethos /absolute/path/to/signature.eo
+../cpp-generator/bin/ethos --parse-signature /absolute/path/to/signature.eo
 cd ../..
 ```
 
@@ -101,7 +101,7 @@ cmake -S plugins/cpp_compiler -B build/cpp-executor \
   -DETHOS_CPP_COMPILER_MODE=executor \
   -DETHOS_CPP_COMPILER_GENERATED_SOURCE="$PWD/build/cpp-generated/compiled.out.cpp"
 cmake --build build/cpp-executor --target ethos --parallel
-build/cpp-executor/bin/ethos path/to/proof.eo
+build/cpp-executor/bin/ethos path/to/proof.pf
 ```
 
 The plugin owns this CMake configuration. Ethos's main entry point uses a

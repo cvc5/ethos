@@ -79,6 +79,7 @@ int main( int argc, char* argv[] )
       out << " --no-normalize-dec: do not treat decimal literals as syntax sugar for rational literals." << std::endl;
       out << " --no-normalize-hex: do not treat hexadecimal literals as syntax sugar for binary literals." << std::endl;
       out << "     --no-parse-let: do not treat let in reference files as a builtin symbol for specifying terms having shared subterms." << std::endl;
+      out << "  --parse-signature: allow the input file to be a signature file (*.eo)." << std::endl;
       out << "     --no-print-dag: do not dagify the output of terms in error messages and trace messages." << std::endl;
       out << "--no-rule-sym-table: do not use a separate symbol table for proof rules and declared terms." << std::endl;
       out << "      --reference=X: includes the file specified by X as a reference file." << std::endl;
@@ -206,6 +207,14 @@ int main( int argc, char* argv[] )
   {
     // whether it is a signature is determined by file extension *.eo.
     bool isSignature = (file.size() >= 3 && file.substr(file.size()-3)==".eo");
+    // signature files are only read on request, so that a proof given a *.eo
+    // name is not silently treated as a signature.
+    if (isSignature && !opts.d_parseSignature)
+    {
+      EO_FATAL() << "Error: \"" << file
+                 << "\" is a signature file (*.eo), which is read only with "
+                    "--parse-signature. Proofs should not be named *.eo.";
+    }
     // include the file
     if (!s.includeFile(file, isSignature))
     {

@@ -51,6 +51,8 @@ The `<file>` passed to Ethos on the command line, when provided, is either:
 - A file containing a proof.
 
 Any file with extension that is not `.eo` is assumed to be the latter.
+A `.eo` file is read only when the option `--parse-signature` is given, e.g. `ethos --parse-signature Booleans.eo`, and is otherwise rejected with an error.
+This avoids confusing a proof with a signature, which are parsed differently; proof files should not be given the extension `.eo` (the regressions of Ethos use `.pf`, for example).
 Proof files may either define the symbols they use directly or refer to a Eunoia file that defines them via an `include` command or by using the command line option `--include=X`.
 Complete details on the categories of files accepted by Ethos are described later in this document [here](#full-syntax).
 
@@ -2197,6 +2199,7 @@ The Ethos command line interface can be invoked by `ethos <option>* <file>` wher
 - `--include=X`: includes the file specified by `X`.
 - `--no-print-dag`: do not dagify the output of terms in error messages and trace messages.
 - `--no-rule-sym-table`: do not use a separate symbol table for proof rules and declared terms.
+- `--parse-signature`: allow the file given on the command line to be a signature file (`*.eo`). Without this option, such a file is rejected.
 - `--max-code-point=X`: sets the maximum code point of string characters to `X`, which is a decimal numeral or a hexadecimal numeral prefixed by `0x` between `127` and `1114111` (`0x10FFFF`). The default is `196607` (`0x2FFFF`), as specified by SMT-LIB version 2.6. This impacts which escape sequences in string literals are valid, the evaluation of `eo::to_str`, and the value of `eo::max_code_point`. Unlike most options, it cannot be set via `set-option`.
 - `--reference=X`: includes the file specified by `X` as a reference file.
 - `--require-proof-of-false`: require the last proof step to prove `false` at assumption level zero.
@@ -2233,7 +2236,7 @@ We distinguish three kinds of file inputs:
 Their expected syntax is `<eo-command>*`.
 - _Reference files_ are files included via the `reference` command.
 Their expected syntax is `<smtlib2-command>*`.
-- _Signature files_ are files given on the command line that have extension `*.eo`, or those that are included via the command `include`. Like proof files, their expected syntax is `<eo-command>*`.
+- _Signature files_ are files given on the command line that have extension `*.eo` (which requires the option `--parse-signature`), or those that are included via the command `include`. Like proof files, their expected syntax is `<eo-command>*`.
 
 As mentioned, the first two kinds of file inputs take into account options concerning the normalization of terms (e.g. `--normalize-num`), while signature files do not.
 Furthermore, the builtin symbols of Eunoia that begin with `eo::` (e.g. `eo::add` or `eo::define`) are only supported in signature files.

@@ -27,6 +27,7 @@ Options::Options()
   d_statsCompact = false;
   d_ruleSymTable = true;
   d_requireProofOfFalse = false;
+  d_parseSignature = false;
   d_normalizeDecimal = true;
   d_normalizeHexadecimal = true;
   d_normalizeNumeral = false;
@@ -95,6 +96,10 @@ bool Options::setOption(const std::string& key, bool val)
   else if (key == "require-proof-of-false")
   {
     d_requireProofOfFalse = val;
+  }
+  else if (key == "parse-signature")
+  {
+    d_parseSignature = val;
   }
   else if (key == "normalize-dec")
   {
