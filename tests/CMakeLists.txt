@@ -307,6 +307,16 @@ ethos_fail_test(eo-define-proof-fail.cpc
                 "Eunoia builtin symbols .eo::. are not supported in proofs")
 ethos_fail_test(eo-reference-fail.eo
                 "Eunoia builtin symbols .eo::. are not supported in reference files")
+ethos_fail_test(eo-declared-proof-fail.cpc
+                "Eunoia builtin symbols .eo::. are only supported in signatures")
+ethos_fail_test(eo-declare-proof-fail.cpc
+                "Eunoia builtin symbols .eo::. are only supported in signatures")
+ethos_fail_test(eo-declare-reference-fail.eo
+                "Eunoia builtin symbols .eo::. are only supported in signatures")
+ethos_fail_test(program-proof-fail.cpc
+                "The command program is only supported in signatures")
+ethos_fail_test(declare-rule-proof-fail.cpc
+                "The command declare-rule is only supported in signatures")
 ethos_fail_test(define-reference-fail.eo
                 "Expected Eunoia command, got `define`")
 ethos_fail_test_opts(let-reference-fail.eo

@@ -2239,6 +2239,7 @@ As mentioned, the first two kinds of file inputs take into account options conce
 Furthermore, the builtin symbols of Eunoia that begin with `eo::` (e.g. `eo::add` or `eo::define`) are only supported in signature files.
 In proof files and reference files, following SMT-LIB, `:` is not a symbol character, and thus a term such as `(eo::add 1 2)` is not parsed.
 Proof files should use `define` for specifying terms that contain common subterms.
+Similarly, the commands `program`, `declare-rule` and `declare-parameterized-const` are only supported in signature files, which proof files may include via `include`.
 When streaming input to Ethos, we assume the input is being given for a proof file.
 
 ```smt

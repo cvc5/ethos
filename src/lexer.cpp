@@ -321,10 +321,21 @@ Token Lexer::computeNextToken()
       break;
     case ':':
       // parse a simple symbol
-      if (!parseChar(CharacterClass::SYMBOL_START))
+      ch = nextChar();
+      if (!isCharacterClass(ch, CharacterClass::SYMBOL_START))
       {
+        if (ch == ':' && !isCharacterClass(':', CharacterClass::SYMBOL))
+        {
+          // We are not lexing eo:: symbols, e.g. eo::add is lexed as eo
+          // followed by ::add, which fails here.
+          parseError(
+              "Error expected symbol following :. Note that : is not a symbol "
+              "character outside of signatures, and thus Eunoia builtin "
+              "symbols (eo::) are only supported in signatures.");
+        }
         parseError("Error expected symbol following :");
       }
+      pushToToken(ch);
       // the remainder of the keyword may be empty, e.g. for `:a`
       parseCharList(CharacterClass::SYMBOL);
       return Token::KEYWORD;
