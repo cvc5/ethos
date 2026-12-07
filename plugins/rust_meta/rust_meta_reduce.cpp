@@ -104,7 +104,10 @@ struct TraceNode
 };
 }  // namespace
 
-RustMetaReduce::RustMetaReduce(State& s) : MetaReducePlugin(s)
+RustMetaReduce::RustMetaReduce(State& s,
+                               const std::set<std::string>& uncached,
+                               const std::set<std::string>& cached)
+    : MetaReducePlugin(s), d_uncached(uncached), d_cached(cached)
 {
   d_typeToMetaKind["$eo_Term"] = MetaKind::EUNOIA;
   d_typeToMetaKind["$eo_Proof"] = MetaKind::PROOF;
@@ -383,6 +386,11 @@ void RustMetaReduce::selectCaches(const std::set<std::string>& names)
       }
     }
   }
+  // The programs that would be cached, and those that could be (a term
+  // argument, no checking state), so that a name in d_uncached or d_cached
+  // that is not one of them (misspelled, or no longer what it was) is an
+  // error rather than a silent no-op.
+  std::set<std::string> candidates, eligible;
   for (const std::string& name : names)
   {
     const Program& program = d_programs.at(name);
@@ -413,6 +421,7 @@ void RustMetaReduce::selectCaches(const std::set<std::string>& names)
     {
       continue;
     }
+    eligible.insert(name);
     // Membership in a call-graph cycle includes mutual recursion. Keeping
     // tiny nonrecursive helpers out avoids a lookup on every generated call.
     std::set<std::string> visited;
@@ -424,6 +433,7 @@ void RustMetaReduce::selectCaches(const std::set<std::string>& names)
       if (callee == name)
       {
         d_cacheKinds[name] = CacheKind::PROGRAM;
+        candidates.insert(name);
         break;
       }
       if (!visited.insert(callee).second)
@@ -435,6 +445,33 @@ void RustMetaReduce::selectCaches(const std::set<std::string>& names)
         todo.push_back(next);
       }
     }
+  }
+  // Some programs are cheaper to recompute than to look up: a list walk with
+  // one recursive call, whose arguments rarely repeat, pays for a lookup and
+  // an insertion at each element and saves little. Which those are depends on
+  // the proofs checked, so it is the user's choice, measured on their proofs.
+  for (const std::string& name : d_uncached)
+  {
+    if (candidates.count(name) == 0)
+    {
+      EO_FATAL() << "rust-meta: --rust-no-cache names " << name
+                 << ", which is not a program the checker would cache";
+    }
+    d_cacheKinds[name] = CacheKind::NONE;
+  }
+  // And some programs outside any cycle are worth caching: one called very
+  // often on few distinct arguments, with many cases to try before the one
+  // that applies.
+  for (const std::string& name : d_cached)
+  {
+    if (eligible.count(name) == 0 || candidates.count(name) != 0
+        || d_uncached.count(name) != 0)
+    {
+      EO_FATAL() << "rust-meta: --rust-cache names " << name
+                 << ", which is not a program the checker could cache but "
+                    "would not";
+    }
+    d_cacheKinds[name] = CacheKind::PROGRAM;
   }
 }
 

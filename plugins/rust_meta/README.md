@@ -147,6 +147,19 @@ keeps lookup overhead off ordinary rule dispatch and small helper calls.
 `caches.tsv` makes this selection inspectable. Tail-call loops keep their
 original arguments as the cache key.
 
+Not every such program pays for its cache: a list walk with one recursive
+call whose arguments seldom repeat does a lookup and an insertion for each
+element and saves little, and its entries take memory. `ethos-eoc
+--rust-no-cache=NAME` (`driver.py rust --no-cache NAME`, either repeatable)
+leaves the program `NAME` uncached; naming a program the generator would
+not cache is an error. `--rust-cache=NAME` (`--cache NAME`) does the
+opposite for a program with a term argument and no checking state that is
+in no cycle, such as one called very often on few distinct arguments.
+Which programs these are depends on the proofs checked, so it is the
+caller's choice, made by measuring. A program called again and again on
+shared subterms (a walk with more than one recursive call) can take
+exponential time without its cache, so leave those cached.
+
 Only completed `Ok` results are stored; an `Ok(Stuck)` is a legitimate
 result, while errors, exhausted budgets and unfinished calls are never
 cached. The cache invariant is that each entry equals the pure function's
