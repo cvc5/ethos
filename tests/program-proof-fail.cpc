@@ -1,0 +1,7 @@
+; program is only supported in signatures
+(program $id ((x Bool))
+  :signature (Bool) Bool
+  (
+  (($id x) x)
+  )
+)

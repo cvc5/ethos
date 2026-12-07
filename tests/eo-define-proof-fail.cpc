@@ -1,0 +1,3 @@
+; eo::define is not supported in proofs, which should use define instead
+(declare-const P Bool)
+(assume @p0 (eo::define ((y P)) y))

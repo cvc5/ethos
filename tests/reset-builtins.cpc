@@ -2,5 +2,5 @@
 (declare-const a Bool)
 (reset)
 (declare-const f (-> Bool Bool))
-(define c () true :is_eq (eo::not false))
+(define c () (f true))
 (declare-const a Bool)

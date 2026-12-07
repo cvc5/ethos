@@ -1,0 +1,3 @@
+; define is not a command in reference files
+(include "reference-definitions-signature.eo")
+(reference "define-reference.smt2")

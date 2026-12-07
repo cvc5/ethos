@@ -25,7 +25,7 @@ std::ostream& operator<<(std::ostream& o, const Span& l)
   return o << l.d_start << "-" << l.d_end;
 }
 
-Lexer::Lexer(bool lexLet, bool lexType)
+Lexer::Lexer(bool lexLet, bool lexType, bool lexEo)
     : d_lexLet(lexLet),
       d_lexType(lexType),
       d_isInteractive(false),
@@ -66,8 +66,11 @@ Lexer::Lexer(bool lexLet, bool lexType)
     d_charClass[ch] |= static_cast<uint32_t>(CharacterClass::SYMBOL_START);
     d_charClass[ch] |= static_cast<uint32_t>(CharacterClass::SYMBOL);
   }
-  // allowed to support eo::
-  d_charClass[':'] |= static_cast<uint32_t>(CharacterClass::SYMBOL);
+  // allowed to support eo::, if enabled
+  if (lexEo)
+  {
+    d_charClass[':'] |= static_cast<uint32_t>(CharacterClass::SYMBOL);
+  }
   // whitespace
   d_charClass[' '] |= static_cast<uint32_t>(CharacterClass::WHITESPACE);
   d_charClass['\t'] |= static_cast<uint32_t>(CharacterClass::WHITESPACE);
@@ -318,10 +321,21 @@ Token Lexer::computeNextToken()
       break;
     case ':':
       // parse a simple symbol
-      if (!parseChar(CharacterClass::SYMBOL_START))
+      ch = nextChar();
+      if (!isCharacterClass(ch, CharacterClass::SYMBOL_START))
       {
+        if (ch == ':' && !isCharacterClass(':', CharacterClass::SYMBOL))
+        {
+          // We are not lexing eo:: symbols, e.g. eo::add is lexed as eo
+          // followed by ::add, which fails here.
+          parseError(
+              "Error expected symbol following :. Note that : is not a symbol "
+              "character outside of signatures, and thus Eunoia builtin "
+              "symbols (eo::) are only supported in signatures.");
+        }
         parseError("Error expected symbol following :");
       }
+      pushToToken(ch);
       // the remainder of the keyword may be empty, e.g. for `:a`
       parseCharList(CharacterClass::SYMBOL);
       return Token::KEYWORD;

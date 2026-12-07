@@ -2213,7 +2213,7 @@ They do not impact how signature files (*.eo) are parsed:
 - `--normalize-num`: treat numeral literals as syntax sugar for (integral) rational literals.
 - `--no-normalize-dec`: do not treat decimal literals as syntax sugar for rational literals.
 - `--no-normalize-hex`: do not treat hexadecimal literals as syntax sugar for binary literals.
-- `--no-parse-let`: do not treat `let` in reference files as a builtin symbol for specifying a macro. Note that `let` is never supported in proofs, which should use `define` or `eo::define` instead.
+- `--no-parse-let`: do not treat `let` in reference files as a builtin symbol for specifying a macro. Note that `let` is never supported in proofs, which should use `define` instead.
 - `--reference-define-fun-ho`: in reference files, interpret a `define-fun` with parameters as the higher-order equality `(= f (lambda (x1 ... xn) t))` instead of the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
 
 Most of the above options can also be set via `set-option` commands within proofs or Eunoia scripts.
@@ -2236,6 +2236,10 @@ Their expected syntax is `<smtlib2-command>*`.
 - _Signature files_ are files given on the command line that have extension `*.eo`, or those that are included via the command `include`. Like proof files, their expected syntax is `<eo-command>*`.
 
 As mentioned, the first two kinds of file inputs take into account options concerning the normalization of terms (e.g. `--normalize-num`), while signature files do not.
+Furthermore, the builtin symbols of Eunoia that begin with `eo::` (e.g. `eo::add` or `eo::define`) are only supported in signature files.
+In proof files and reference files, following SMT-LIB, `:` is not a symbol character, and thus a term such as `(eo::add 1 2)` is not parsed.
+Proof files should use `define` for specifying terms that contain common subterms.
+Similarly, the commands `program`, `declare-rule` and `declare-parameterized-const` are only supported in signature files, which proof files may include via `include`.
 When streaming input to Ethos, we assume the input is being given for a proof file.
 
 ```smt

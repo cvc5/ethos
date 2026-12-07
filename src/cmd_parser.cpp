@@ -68,14 +68,21 @@ CmdParser::CmdParser(Lexer& lex,
     d_table["assume"] = Token::ASSUME;
     d_table["assume-push"] = Token::ASSUME_PUSH;
     d_table["declare-consts"] = Token::DECLARE_CONSTS;
-    d_table["declare-parameterized-const"] = Token::DECLARE_PARAMETERIZED_CONST;
-    d_table["declare-rule"] = Token::DECLARE_RULE;
     d_table["define"] = Token::DEFINE;
     d_table["include"] = Token::INCLUDE;
-    d_table["program"] = Token::PROGRAM;
     d_table["reference"] = Token::REFERENCE;
     d_table["step"] = Token::STEP;
     d_table["step-pop"] = Token::STEP_POP;
+    if (d_isSignature)
+    {
+      // Only supported in signatures, since their definitions typically
+      // require Eunoia builtin symbols (eo::), which are only lexed in
+      // signatures, see Parser.
+      d_table["declare-parameterized-const"] =
+          Token::DECLARE_PARAMETERIZED_CONST;
+      d_table["declare-rule"] = Token::DECLARE_RULE;
+      d_table["program"] = Token::PROGRAM;
+    }
   }
   
   d_statsEnabled = d_state.getOptions().d_stats;
@@ -111,6 +118,14 @@ Token CmdParser::nextCommandToken()
     if (d_isReference && str.compare(0, 4, "get-") == 0)
     {
       return Token::SMT2_QUERY_COMMAND;
+    }
+    if (!d_isSignature && !d_isReference
+        && (str == "program" || str == "declare-rule"
+            || str == "declare-parameterized-const"))
+    {
+      d_lex.parseError("The command " + str
+                       + " is only supported in signatures, which can be "
+                         "included in proofs via include");
     }
   }
   return tok;

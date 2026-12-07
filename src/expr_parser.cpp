@@ -1325,6 +1325,16 @@ Expr ExprParser::getVar(const std::string& name)
                            : "not supported in proofs")
          << ".";
     }
+    else if (name == "eo" && !d_isSignature)
+    {
+      // ':' is not a symbol character outside of signatures, so for eo::add
+      // the lexer returns the symbol eo, and we look it up here before the
+      // lexer reaches ::add (which it would reject, see Lexer). We give the
+      // hint here for this common case; the lexer gives it in other positions,
+      // e.g. (declare-const eo::x Bool) or when eo is declared.
+      ss << ". Note that Eunoia builtin symbols (eo::) are not supported in "
+         << (d_isReference ? "reference files" : "proofs") << ".";
+    }
     d_lex.parseError(ss.str());
   }
   return ret;

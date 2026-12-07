@@ -49,8 +49,11 @@ class Lexer
   /**
    * @param lexLet whether to lex "let".
    * @param lexType whether to lex "Type".
+   * @param lexEo whether to allow ':' in symbols, which is required for the
+   * Eunoia builtin symbols, e.g. eo::add and eo::define. Following SMT-LIB,
+   * ':' is otherwise not a symbol character.
    */
-  Lexer(bool lexLet, bool lexType);
+  Lexer(bool lexLet, bool lexType, bool lexEo);
   virtual ~Lexer() {}
   /**
    * Initialize the lexer to generate tokens from stream input.
