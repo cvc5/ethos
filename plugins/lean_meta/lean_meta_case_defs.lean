@@ -33,5 +33,11 @@ noncomputable section
 
 namespace EoCases
 
+/-
+A case of a program over the rules tests the rule first, for equality
+(see printRuleCaseDef in lean_meta_reduce.h).
+-/
+deriving instance DecidableEq for CRule
+
 $LEAN_CASE_DEFS$
 end EoCases

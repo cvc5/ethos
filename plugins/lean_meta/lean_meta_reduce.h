@@ -146,6 +146,29 @@ class LeanMetaReduce : public MetaReducePlugin
    */
   void printCaseDefs(const Expr& v, const Expr& prog);
   /**
+   * Writes a case of printCaseDefs whose pattern has rules (constants of
+   * CRule) at the arguments `rulePos`, as
+   *
+   *   def <name>.case_<i> : T1 -> ... -> Option R :=
+   *     fun <params> => if __eo_r<j> = CRule.<rule> then
+   *       (match <the other arguments> with
+   *       | <their patterns> => if x = x2 then some (<result>) else none
+   *       | _ => none) else none
+   *
+   * The rule is tested first, as a backend that compares the rule before
+   * it looks at the other arguments does (rust-meta does), and the match
+   * is over the other arguments only. A match with the rule in its
+   * pattern takes cases over the whole rule type (hundreds of
+   * constructors), whose equation lemmas and splitter a proof about the
+   * case then pays for. The test needs DecidableEq CRule, which the
+   * template of the cases derives.
+   */
+  void printRuleCaseDef(const Expr& hd,
+                        const std::vector<Expr>& conds,
+                        const std::string& ret,
+                        const std::vector<size_t>& rulePos,
+                        MetaKind tmk);
+  /**
    * Write program definition to d_defs. For consistency this is also called
    * for define commands.
    * @param v The program variable.
