@@ -284,6 +284,7 @@ set_tests_properties(no-parse-signature-fail PROPERTIES TIMEOUT 40)
 
 ethos_test_opts(max-code-point-unicode.eo --max-code-point=0x10FFFF)
 ethos_test_opts(max-code-point-ascii.eo --max-code-point=127)
+ethos_test_opts(reference-define-fun-macro.eo --reference-define-fun)
 
 add_test(
   NAME max-code-point-invalid-fail.eo
@@ -349,6 +350,12 @@ ethos_fail_test(define-reference-fail.eo
 ethos_fail_test_opts(let-reference-fail.eo
                      "let is not supported in reference files when the option --no-parse-let is set"
                      --no-parse-let)
+ethos_fail_test_opts(reference-define-fun-macro-capture-fail.eo
+                     "Expanding the definition of P would capture the variable"
+                     --reference-define-fun)
+ethos_fail_test_opts(reference-define-fun-macro-nested-capture-fail.eo
+                     "Expanding the definition of S would capture the variable"
+                     --reference-define-fun)
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound in the scope of a let whose term has it as a free variable")
 ethos_fail_test(let-binder-capture-reference-fail.eo

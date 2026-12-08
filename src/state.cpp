@@ -8,8 +8,11 @@
  ******************************************************************************/
 #include "state.h"
 
+#include <algorithm>
 #include <cctype>
 #include <iostream>
+#include <set>
+#include <sstream>
 
 #include "base/check.h"
 #include "base/output.h"
@@ -32,6 +35,7 @@ Options::Options()
   d_normalizeHexadecimal = true;
   d_normalizeNumeral = false;
   d_referenceDefineFunHo = false;
+  d_referenceDefineFun = false;
   d_maxCodePoint = String::defaultMaxCodePoint();
   d_symbolicMaxCodePoint = false;
 }
@@ -116,6 +120,10 @@ bool Options::setOption(const std::string& key, bool val)
   else if (key == "reference-define-fun-ho")
   {
     d_referenceDefineFunHo = val;
+  }
+  else if (key == "reference-define-fun")
+  {
+    d_referenceDefineFun = val;
   }
   else
   {
@@ -1997,6 +2005,12 @@ Expr State::mkBetaReduceInternal(const std::vector<ExprValue*>& children)
   {
     return d_null;
   }
+  // a macro from a reference file must not capture variables
+  if (!d_refMacros.empty() && d_refMacros.find(hd) != d_refMacros.end()
+      && d_macroCaptureError.empty())
+  {
+    checkMacroCapture(children, d_macroCaptureError);
+  }
   Ctx ctx;
   for (size_t i = 0; i < nvars; i++)
   {
@@ -2071,4 +2085,202 @@ Expr State::getOverloadInternal(const std::vector<Expr>& overloads,
   return d_null;
 }
 
+const ExprValue* State::getBinderList(const ExprValue* t,
+                                     bool inclLetBinder) const
+{
+  // ((f vl) body)
+  if (t->getKind() != Kind::APPLY || t->getNumChildren() != 2)
+  {
+    return nullptr;
+  }
+  const ExprValue* op = (*t)[0];
+  if (op->getKind() != Kind::APPLY || op->getNumChildren() != 2)
+  {
+    return nullptr;
+  }
+  Attr a = getAttributeKind((*op)[0]);
+  if (a == Attr::BINDER || (inclLetBinder && a == Attr::LET_BINDER))
+  {
+    return (*op)[1];
+  }
+  return nullptr;
+}
+
+const std::vector<const ExprValue*>& State::getFreeVars(const ExprValue* t,
+                                                        FreeVarCache& c)
+{
+  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>>& fvc =
+      c.d_fvs;
+  std::vector<const ExprValue*> visit{t};
+  do
+  {
+    const ExprValue* cur = visit.back();
+    if (fvc.find(cur) != fvc.end())
+    {
+      visit.pop_back();
+      continue;
+    }
+    if (cur->getKind() == Kind::VARIABLE)
+    {
+      c.d_terms.emplace_back(cur);
+      fvc[cur] = {cur};
+      visit.pop_back();
+      continue;
+    }
+    // compute the free variables of the children first
+    bool childrenDone = true;
+    for (const ExprValue* cc : cur->getChildren())
+    {
+      if (fvc.find(cc) == fvc.end())
+      {
+        visit.push_back(cc);
+        childrenDone = false;
+      }
+    }
+    if (!childrenDone)
+    {
+      continue;
+    }
+    visit.pop_back();
+    // keep cur alive while it is in the cache
+    c.d_terms.emplace_back(cur);
+    std::set<const ExprValue*> fvs;
+    // The variables of vl are bound in the body of ((f vl) body), where f is a
+    // binder. Applications of :let-binder are conservatively treated as not
+    // binding anything.
+    const ExprValue* vl = getBinderList(cur, false);
+    if (vl != nullptr)
+    {
+      const std::vector<const ExprValue*>& bvs = fvc[vl];
+      for (const ExprValue* v : fvc[(*cur)[1]])
+      {
+        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end())
+        {
+          fvs.insert(v);
+        }
+      }
+    }
+    else
+    {
+      for (const ExprValue* cc : cur->getChildren())
+      {
+        const std::vector<const ExprValue*>& cfvs = fvc[cc];
+        fvs.insert(cfvs.begin(), cfvs.end());
+      }
+    }
+    fvc[cur].assign(fvs.begin(), fvs.end());
+  } while (!visit.empty());
+  return fvc[t];
+}
+
+void State::markReferenceMacro(const Expr& lam, const std::string& name)
+{
+  Assert(lam.getKind() == Kind::LAMBDA);
+  d_refMacros[lam.getValue()] = std::pair<Expr, std::string>(lam, name);
+}
+
+bool State::getMacroCaptureError(std::string& msg)
+{
+  if (d_macroCaptureError.empty())
+  {
+    return false;
+  }
+  msg = d_macroCaptureError;
+  d_macroCaptureError.clear();
+  return true;
+}
+
+bool State::checkMacroCapture(const std::vector<ExprValue*>& children,
+                              std::string& msg)
+{
+  ExprValue* hd = children[0];
+  const std::vector<ExprValue*>& params = (*hd)[0]->getChildren();
+  const ExprValue* body = (*hd)[1];
+  FreeVarCache fvc;
+  // the free variables of the argument for each parameter, if any
+  std::unordered_map<const ExprValue*, const std::vector<const ExprValue*>*>
+      pfvs;
+  for (size_t i = 0, nparams = params.size(); i < nparams; i++)
+  {
+    const std::vector<const ExprValue*>& fvs =
+        getFreeVars(children[i + 1], fvc);
+    if (!fvs.empty())
+    {
+      pfvs[params[i]] = &fvs;
+    }
+  }
+  if (pfvs.empty())
+  {
+    // the arguments are closed, nothing can be captured
+    return true;
+  }
+  // the parameters of pfvs that occur in each subterm of the body
+  std::unordered_map<const ExprValue*, std::set<const ExprValue*>> pin;
+  std::vector<const ExprValue*> visit{body};
+  do
+  {
+    const ExprValue* cur = visit.back();
+    if (pin.find(cur) != pin.end())
+    {
+      visit.pop_back();
+      continue;
+    }
+    bool childrenDone = true;
+    for (const ExprValue* cc : cur->getChildren())
+    {
+      if (pin.find(cc) == pin.end())
+      {
+        visit.push_back(cc);
+        childrenDone = false;
+      }
+    }
+    if (!childrenDone)
+    {
+      continue;
+    }
+    visit.pop_back();
+    std::set<const ExprValue*>& ps = pin[cur];
+    if (pfvs.find(cur) != pfvs.end())
+    {
+      ps.insert(cur);
+    }
+    for (const ExprValue* cc : cur->getChildren())
+    {
+      const std::set<const ExprValue*>& cps = pin[cc];
+      ps.insert(cps.begin(), cps.end());
+    }
+    // A binder in whose scope a parameter occurs captures the free variables
+    // of its argument that it binds. Note the parameter is not substituted
+    // into the binder's variable list, since it consists of variables.
+    const ExprValue* vl = getBinderList(cur, true);
+    if (vl == nullptr)
+    {
+      continue;
+    }
+    // the variables bound by cur, which for :let-binder conservatively
+    // includes the free variables of the terms it binds
+    const std::vector<const ExprValue*>& bvs = getFreeVars(vl, fvc);
+    for (const ExprValue* p : pin[(*cur)[1]])
+    {
+      for (const ExprValue* v : *pfvs[p])
+      {
+        if (std::find(bvs.begin(), bvs.end(), v) != bvs.end())
+        {
+          std::stringstream ss;
+          ss << "Expanding the definition of " << d_refMacros[hd].second
+             << " would capture the variable " << Expr(v)
+             << ", which is free in the argument for its parameter "
+             << Expr(p) << " and bound in its body. Since definitions "
+             << "are expanded without renaming bound variables, rename the "
+             << "bound variable.";
+          msg = ss.str();
+          return false;
+        }
+      }
+    }
+  } while (!visit.empty());
+  return true;
+}
+
 }  // namespace ethos
+

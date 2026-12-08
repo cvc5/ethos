@@ -194,10 +194,10 @@ class ExprParser
    */
   void ensureNoLetCapture(const std::vector<Expr>& vs);
   /**
-   * Get the free variables of t, where the variables of binders (functions
-   * marked :binder) are bound in their body. Uses d_freeVarCache.
+   * Report an error if expanding a define-fun in a reference file captured a
+   * variable, see State::checkMacroCapture.
    */
-  const std::vector<const ExprValue*>& getFreeVars(const Expr& t);
+  void ensureNoMacroCapture();
   /**
    * Called when t is bound by a let in a reference file. Adds the free
    * variables of t to d_letFreeVarCount and to fvs.
@@ -288,13 +288,10 @@ class ExprParser
   /** The number of terms in d_letTerms that each variable is free in */
   std::unordered_map<const ExprValue*, size_t> d_letFreeVarCount;
   /**
-   * Cache for getFreeVars, which is cleared when no let is in scope, so that
-   * the free variables of nested let terms are computed once.
+   * Cache for State::getFreeVars, which is cleared when no let is in scope,
+   * so that the free variables of nested let terms are computed once.
    */
-  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>>
-      d_freeVarCache;
-  /** Keeps the terms of d_freeVarCache alive */
-  std::vector<Expr> d_freeVarCacheTerms;
+  FreeVarCache d_freeVarCache;
 };
 
 }  // namespace cvc5

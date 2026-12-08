@@ -26,6 +26,27 @@
 
 namespace ethos {
 
+/**
+ * A cache for State::getFreeVars, which keeps the terms it has computed the
+ * free variables of alive.
+ */
+class FreeVarCache
+{
+ public:
+  /** The free variables of each term */
+  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>> d_fvs;
+  /** Keeps the terms of d_fvs alive */
+  std::vector<Expr> d_terms;
+  /** Is the cache empty? */
+  bool empty() const { return d_fvs.empty(); }
+  /** Clear the cache */
+  void clear()
+  {
+    d_fvs.clear();
+    d_terms.clear();
+  }
+};
+
 class Options
 {
  public:
@@ -61,6 +82,12 @@ class Options
    * equality (= f (lambda (x) t)) instead of (forall (x) (= (f x) t)).
    */
   bool d_referenceDefineFunHo;
+  /**
+   * In reference files, parse define-fun and define-const as macros, which
+   * are expanded in the remainder of the file, instead of as reference
+   * assertions. An expansion that would capture a variable is an error.
+   */
+  bool d_referenceDefineFun;
   /**
    * The maximum code point of string characters. This impacts which escape
    * sequences in string literals are valid and the semantics of eo::to_str,
@@ -259,6 +286,34 @@ class State
    * term impacts how the symbol v is parsed on interpreted.
    */
   Expr getAttributeTerm(const ExprValue* v) const;
+  /**
+   * If t is the application of a binder, i.e. ((f vl) body) where f is marked
+   * :binder, return the list vl of the variables it binds in body. If
+   * inclLetBinder is true, this is also the case if f is marked :let-binder,
+   * where vl is the list of its bindings. Otherwise, return nullptr.
+   */
+  const ExprValue* getBinderList(const ExprValue* t, bool inclLetBinder) const;
+  /**
+   * Get the free variables of t, where the variables of binders (functions
+   * marked :binder) are bound in their body. Applications of :let-binder are
+   * conservatively treated as not binding anything. Uses and updates the
+   * cache c.
+   */
+  const std::vector<const ExprValue*>& getFreeVars(const ExprValue* t,
+                                                   FreeVarCache& c);
+  /**
+   * Mark that lam is the macro for name defined by a define-fun in a
+   * reference file, see Options::d_referenceDefineFun. Unlike other macros,
+   * expanding it checks that no variable is captured, see
+   * checkMacroCapture.
+   */
+  void markReferenceMacro(const Expr& lam, const std::string& name);
+  /**
+   * If expanding a macro marked by markReferenceMacro captured a variable
+   * since the last call to this method, return true and set msg to the
+   * error. The caller is responsible for reporting the error.
+   */
+  bool getMacroCaptureError(std::string& msg);
   /** make binder list */
   Expr mkBinderList(const ExprValue* ev, const std::vector<Expr>& vs);
   /** */
@@ -384,6 +439,16 @@ class State
    */
   Expr mkBetaReduceInternal(const std::vector<ExprValue*>& children);
   /**
+   * Check that beta-reducing children, the application of a macro marked by
+   * markReferenceMacro, does not capture a variable. This is the case if a
+   * variable free in an argument is bound in the body by a binder in whose
+   * scope the corresponding parameter occurs. Otherwise, returns false and
+   * sets msg to the error. Applications of :let-binder are conservatively
+   * treated as binding every variable in their list of bindings.
+   */
+  bool checkMacroCapture(const std::vector<ExprValue*>& children,
+                         std::string& msg);
+  /**
    * Constructs a new expression from k and children, or returns a
    * previous one if the same call to mkExprInternal was made previously.
    */
@@ -500,6 +565,11 @@ class State
   bool d_inGarbageCollection;
   /** Whether the last checked step proved false at assumption level zero. */
   bool d_lastStepProvesFalseAtLevelZero;
+  /** The macros marked by markReferenceMacro, and their names */
+  std::unordered_map<const ExprValue*, std::pair<Expr, std::string>>
+      d_refMacros;
+  /** The first capture error from expanding a macro in d_refMacros, if any */
+  std::string d_macroCaptureError;
   //--------------------- utilities
   /** Options */
   Options& d_opts;

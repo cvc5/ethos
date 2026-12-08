@@ -362,6 +362,7 @@ Expr ExprParser::parseExpr()
         }
         // Construct the application term specified by tstack.back()
         ret = d_state.mkExpr(Kind::APPLY, sf.d_args);
+        ensureNoMacroCapture();
         // A variable must have a name and a type. We check this here since
         // code that processes variables assumes they have two children,
         // whereas malformed applications of other builtin operators are
@@ -616,6 +617,8 @@ Expr ExprParser::parseExpr()
     }
     // otherwise ret will be returned
   } while (!pstack.empty());
+  // in case a macro was expanded other than when constructing an application
+  ensureNoMacroCapture();
   return ret;
 }
 
@@ -1358,78 +1361,11 @@ Expr ExprParser::getProofRule(const std::string& name)
   return v;
 }
 
-const std::vector<const ExprValue*>& ExprParser::getFreeVars(const Expr& t)
-{
-  std::vector<const ExprValue*> visit{t.getValue()};
-  do
-  {
-    const ExprValue* cur = visit.back();
-    if (d_freeVarCache.find(cur) != d_freeVarCache.end())
-    {
-      visit.pop_back();
-      continue;
-    }
-    if (cur->getKind() == Kind::VARIABLE)
-    {
-      d_freeVarCacheTerms.emplace_back(cur);
-      d_freeVarCache[cur] = {cur};
-      visit.pop_back();
-      continue;
-    }
-    // compute the free variables of the children first
-    bool childrenDone = true;
-    for (const ExprValue* c : cur->getChildren())
-    {
-      if (d_freeVarCache.find(c) == d_freeVarCache.end())
-      {
-        visit.push_back(c);
-        childrenDone = false;
-      }
-    }
-    if (!childrenDone)
-    {
-      continue;
-    }
-    visit.pop_back();
-    // keep cur alive while it is in the cache
-    d_freeVarCacheTerms.emplace_back(cur);
-    std::set<const ExprValue*> fvs;
-    // A binder application has the form ((f vl) body), where the variables
-    // of vl are bound in body. Applications of :let-binder are conservatively
-    // treated as not binding anything.
-    const ExprValue* op = cur->getNumChildren() == 2 ? (*cur)[0] : nullptr;
-    if (cur->getKind() == Kind::APPLY && op != nullptr
-        && op->getKind() == Kind::APPLY
-        && op->getNumChildren() == 2
-        && d_state.getAttributeKind((*op)[0]) == Attr::BINDER)
-    {
-      const std::vector<const ExprValue*>& bvs = d_freeVarCache[(*op)[1]];
-      for (const ExprValue* v : d_freeVarCache[(*cur)[1]])
-      {
-        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end())
-        {
-          fvs.insert(v);
-        }
-      }
-    }
-    else
-    {
-      for (const ExprValue* c : cur->getChildren())
-      {
-        const std::vector<const ExprValue*>& cfvs = d_freeVarCache[c];
-        fvs.insert(cfvs.begin(), cfvs.end());
-      }
-    }
-    d_freeVarCache[cur].assign(fvs.begin(), fvs.end());
-  } while (!visit.empty());
-  return d_freeVarCache[t.getValue()];
-}
-
 void ExprParser::pushLetFreeVars(const Expr& t,
                                  std::vector<const ExprValue*>& fvs)
 {
   d_letTerms.push_back(t);
-  for (const ExprValue* v : getFreeVars(t))
+  for (const ExprValue* v : d_state.getFreeVars(t.getValue(), d_freeVarCache))
   {
     d_letFreeVarCount[v]++;
     fvs.push_back(v);
@@ -1455,7 +1391,6 @@ void ExprParser::popFrame(StackFrame& sf)
   if (d_letTerms.empty() && !d_freeVarCache.empty())
   {
     d_freeVarCache.clear();
-    d_freeVarCacheTerms.clear();
   }
 }
 
@@ -1476,6 +1411,15 @@ void ExprParser::ensureNoLetCapture(const std::vector<Expr>& vs)
             "capture the variable. Rename the bound variable.";
       d_lex.parseError(ss.str());
     }
+  }
+}
+
+void ExprParser::ensureNoMacroCapture()
+{
+  std::string msg;
+  if (d_state.getMacroCaptureError(msg))
+  {
+    d_lex.parseError(msg);
   }
 }
 

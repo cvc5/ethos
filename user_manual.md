@@ -2123,6 +2123,11 @@ A definition with parameters `(define-fun f ((x1 T1) ... (xn Tn)) T t)` is by de
 Here, `x1 ... xn` are bound (object-level) variables, i.e. `(eo::var "x1" T1) ... (eo::var "xn" Tn)`, and the body `t` is as written.
 This requires the signature to define `=` and, for definitions with parameters, `forall` (respectively `lambda`) as a binder.
 Note that defined symbols are not expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `(f a)`.
+If the option `reference-define-fun` is enabled, `define-fun` and `define-const` in reference files are instead macros, which are not reference assertions, and which are expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `t` where `x1` is replaced by `a`.
+Like `let`, this expansion does not rename the variables bound in `t`.
+Hence, it is an error if a variable free in an argument is bound in `t` by a binder in whose scope the corresponding parameter occurs, since the variable would be captured.
+For example, given `(define-fun P ((y Int)) Bool (exists ((x Int)) (distinct x y)))`, the term `(forall ((x Int)) (P x))` is an error, whereas `(forall ((z Int)) (P z))` is the term `(forall ((z Int)) (exists ((x Int)) (distinct x z)))`.
+Applications of a `:let-binder` in `t` are conservatively considered to bind all variables in their list of bindings.
 The commands of the form `(assert F)` will add `F` to a set of formulas we will refer to as the _reference assertions_.
 The commands of the form `(check-sat-assuming (F1 ... Fn))` will likewise add `F1 ... Fn` to the reference assertions, since these formulas are part of the query that was checked.
 The commands `(reset-assertions)` and `(reset)` discard all reference assertions collected so far.
@@ -2217,6 +2222,7 @@ They do not impact how signature files (*.eo) are parsed:
 - `--no-normalize-dec`: do not treat decimal literals as syntax sugar for rational literals.
 - `--no-normalize-hex`: do not treat hexadecimal literals as syntax sugar for binary literals.
 - `--no-parse-let`: do not treat `let` in reference files as a builtin symbol for specifying a macro. Note that `let` is never supported in proofs, which should use `define` instead.
+- `--reference-define-fun`: in reference files, interpret `define-fun` and `define-const` as macros that are expanded in the remainder of the file, instead of as reference assertions. An expansion that would capture a variable is an error.
 - `--reference-define-fun-ho`: in reference files, interpret a `define-fun` with parameters as the higher-order equality `(= f (lambda (x1 ... xn) t))` instead of the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
 
 Most of the above options can also be set via `set-option` commands within proofs or Eunoia scripts.
