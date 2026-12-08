@@ -1416,8 +1416,8 @@ void ExprParser::ensureNoLetCapture(const std::vector<Expr>& vs)
 
 void ExprParser::ensureNoMacroCapture()
 {
-  std::string msg;
-  if (d_state.getMacroCaptureError(msg))
+  std::string msg = d_state.takeMacroCaptureError();
+  if (!msg.empty())
   {
     d_lex.parseError(msg);
   }

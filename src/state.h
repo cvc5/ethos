@@ -296,8 +296,8 @@ class State
   /**
    * Get the free variables of t, where the variables of binders (functions
    * marked :binder) are bound in their body. Applications of :let-binder are
-   * conservatively treated as not binding anything. Uses and updates the
-   * cache c.
+   * conservatively treated as not binding anything. The parameters in t, which
+   * are never bound, are included. Uses and updates the cache c.
    */
   const std::vector<const ExprValue*>& getFreeVars(const ExprValue* t,
                                                    FreeVarCache& c);
@@ -309,11 +309,11 @@ class State
    */
   void markReferenceMacro(const Expr& lam, const std::string& name);
   /**
-   * If expanding a macro marked by markReferenceMacro captured a variable
-   * since the last call to this method, return true and set msg to the
-   * error. The caller is responsible for reporting the error.
+   * Return the error if expanding a macro marked by markReferenceMacro
+   * captured a variable since the last call to this method, or the empty
+   * string otherwise. The caller is responsible for reporting the error.
    */
-  bool getMacroCaptureError(std::string& msg);
+  std::string takeMacroCaptureError();
   /** make binder list */
   Expr mkBinderList(const ExprValue* ev, const std::vector<Expr>& vs);
   /** */
@@ -439,15 +439,14 @@ class State
    */
   Expr mkBetaReduceInternal(const std::vector<ExprValue*>& children);
   /**
-   * Check that beta-reducing children, the application of a macro marked by
-   * markReferenceMacro, does not capture a variable. This is the case if a
-   * variable free in an argument is bound in the body by a binder in whose
-   * scope the corresponding parameter occurs. Otherwise, returns false and
-   * sets msg to the error. Applications of :let-binder are conservatively
-   * treated as binding every variable in their list of bindings.
+   * Return the error if beta-reducing children, the application of a macro
+   * marked by markReferenceMacro, captures a variable, or the empty string
+   * otherwise. A variable is captured if it is free in an argument and bound
+   * in the body by a binder in whose scope the corresponding parameter
+   * occurs. Applications of :let-binder are conservatively treated as binding
+   * every variable in their list of bindings.
    */
-  bool checkMacroCapture(const std::vector<ExprValue*>& children,
-                         std::string& msg);
+  std::string checkMacroCapture(const std::vector<ExprValue*>& children);
   /**
    * Constructs a new expression from k and children, or returns a
    * previous one if the same call to mkExprInternal was made previously.
