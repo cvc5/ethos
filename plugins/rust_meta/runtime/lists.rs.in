@@ -385,7 +385,15 @@ impl Store {
             EvalOp::ListSingletonIntro => Ok(a[1]),
             EvalOp::ListErase => self.list_build(f, &without_first(&xs, a[2]), nil),
             EvalOp::ListEraseAll => self.list_build(f, &without(&xs, a[2]), nil),
-            EvalOp::ListSetof => self.list_build(f, &first_occurrences(&xs), nil),
+            EvalOp::ListSetof => {
+                // As Ethos does: the argument itself when nothing repeats.
+                let kept = first_occurrences(&xs);
+                if kept.len() == xs.len() {
+                    Ok(a[1])
+                } else {
+                    self.list_build(f, &kept, nil)
+                }
+            }
             _ => Ok(self.stuck()),
         }
     }
