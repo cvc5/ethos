@@ -85,6 +85,6 @@ echo
 echo "Built custom binary: $final_binary"
 echo "Embedded signature: $signature_path"
 echo "Run it with:"
-echo "  $final_binary path/to/proof.eo"
+echo "  $final_binary path/to/proof.pf"
 echo "Inspect embedded paths with:"
 echo "  $final_binary --show-config"
