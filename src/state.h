@@ -46,6 +46,12 @@ class Options
   bool d_ruleSymTable;
   /** Require the last proof step at level zero to prove false. */
   bool d_requireProofOfFalse;
+  /**
+   * Allow the input file to be a signature (*.eo) file. Without it, an input
+   * file named *.eo is rejected, so that a proof is not mistaken for a
+   * signature because of its name.
+   */
+  bool d_parseSignature;
   bool d_normalizeDecimal;
   bool d_normalizeHexadecimal;
   /** Treat numerals as rational literals */

@@ -62,7 +62,7 @@ cmake --build "$generator_build" --target ethos --parallel
 echo "[2/3] Generating $generated_source"
 (
   cd "$output_dir"
-  "$generator_build/bin/ethos" "$signature_path"
+  "$generator_build/bin/ethos" --parse-signature "$signature_path"
 )
 
 echo "[3/3] Building ethos with the executor plugin"
@@ -85,6 +85,6 @@ echo
 echo "Built custom binary: $final_binary"
 echo "Embedded signature: $signature_path"
 echo "Run it with:"
-echo "  $final_binary path/to/proof.eo"
+echo "  $final_binary path/to/proof.pf"
 echo "Inspect embedded paths with:"
 echo "  $final_binary --show-config"

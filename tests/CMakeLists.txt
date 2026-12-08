@@ -21,13 +21,13 @@ set(ethos_test_file_list
     log.eo
     chainable.eo
     substitution.eo
-    pf-substitution.eo
+    pf-substitution.pf
     substitution-binary-only.eo
     beta-reduce-define-fun.eo
     define-const-simple.eo
     naive-nary.eo
     sig-replAll.eo
-    pf-sig-replAll.eo
+    pf-sig-replAll.pf
     simple-sig.eo
     pf-simple-sig.eo
     simple-sig-2.eo
@@ -35,7 +35,7 @@ set(ethos_test_file_list
     not_and.eo
     scopes.eo
     substitution-over-or.eo
-    pf-substitution-over-or.eo
+    pf-substitution-over-or.pf
     pf-substitution-large.eo
     pairwise.eo
     overloading.eo
@@ -78,7 +78,7 @@ set(ethos_test_file_list
     Quantifiers-theory.eo
     Uf-rules.eo
     Utils.eo
-    examples-booleans.eo
+    examples-booleans.pf
     examples-nary.eo
     premise-list-cong-2.eo
     premise-list-nary-cong-2.eo
@@ -126,7 +126,7 @@ set(ethos_test_file_list
     string-whitespace-not-dropped.eo
     define-capture.eo
     let-no-capture-reference.eo
-    reference-attribute-no-value.eo
+    reference-attribute-no-value.pf
     skolemize-v1.eo
     skolemize-v2.eo
     overloading-arith.eo
@@ -144,7 +144,7 @@ set(ethos_test_file_list
     check-sat-assuming-reference.eo
     reference-query-commands.eo
     reference-reset-assertions.eo
-    reference-commands-after-check-sat.eo
+    reference-commands-after-check-sat.pf
     reference-indexed-opaque.eo
     reference-bv-constant.eo
     reference-par-dt.eo
@@ -206,21 +206,33 @@ set(ethos_test_file_list
     overload-param-nil.eo
 )
 
+# Signature files (*.eo) are read only with --parse-signature.
+macro(ethos_sig_opt file)
+  if("${file}" MATCHES "\\.eo$")
+    set(ethos_sig_arg --parse-signature)
+  else()
+    set(ethos_sig_arg)
+  endif()
+endmacro()
+
 macro(ethos_test file)
+  ethos_sig_opt(${file})
   add_test(
     NAME ${file}
-    COMMAND $<TARGET_FILE:ethos> ${CMAKE_CURRENT_LIST_DIR}/${file}
+    COMMAND $<TARGET_FILE:ethos> ${ethos_sig_arg} ${CMAKE_CURRENT_LIST_DIR}/${file}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
   set_tests_properties(${file} PROPERTIES TIMEOUT 40)
 endmacro()
 
 macro(ethos_fail_test file regex)
+  ethos_sig_opt(${file})
   add_test(
     NAME ${file}
     COMMAND
       ${CMAKE_COMMAND}
       "-DTEST_BINARY=$<TARGET_FILE:ethos>"
+      "-DTEST_ARGS=${ethos_sig_arg}"
       "-DTEST_FILE=${CMAKE_CURRENT_LIST_DIR}/${file}"
       "-DTEST_WORKDIR=${CMAKE_SOURCE_DIR}"
       "-DEXPECT_REGEX=${regex}"
@@ -231,12 +243,13 @@ endmacro()
 
 # a test that is expected to fail when run with the given command line options
 macro(ethos_fail_test_opts file regex)
+  ethos_sig_opt(${file})
   add_test(
     NAME ${file}
     COMMAND
       ${CMAKE_COMMAND}
       "-DTEST_BINARY=$<TARGET_FILE:ethos>"
-      "-DTEST_ARGS=${ARGN}"
+      "-DTEST_ARGS=${ethos_sig_arg};${ARGN}"
       "-DTEST_FILE=${CMAKE_CURRENT_LIST_DIR}/${file}"
       "-DTEST_WORKDIR=${CMAKE_SOURCE_DIR}"
       "-DEXPECT_REGEX=${regex}"
@@ -247,13 +260,27 @@ endmacro()
 
 # a test that is run with the given command line options
 macro(ethos_test_opts file)
+  ethos_sig_opt(${file})
   add_test(
     NAME ${file}
-    COMMAND $<TARGET_FILE:ethos> ${ARGN} ${CMAKE_CURRENT_LIST_DIR}/${file}
+    COMMAND $<TARGET_FILE:ethos> ${ethos_sig_arg} ${ARGN} ${CMAKE_CURRENT_LIST_DIR}/${file}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
   set_tests_properties(${file} PROPERTIES TIMEOUT 40)
 endmacro()
+
+# a signature file is rejected without --parse-signature
+add_test(
+  NAME no-parse-signature-fail
+  COMMAND
+    ${CMAKE_COMMAND}
+    "-DTEST_BINARY=$<TARGET_FILE:ethos>"
+    "-DTEST_FILE=${CMAKE_CURRENT_LIST_DIR}/simple.eo"
+    "-DTEST_WORKDIR=${CMAKE_SOURCE_DIR}"
+    "-DEXPECT_REGEX=is read only with --parse-signature"
+    -P ${CMAKE_CURRENT_LIST_DIR}/expect_error.cmake
+)
+set_tests_properties(no-parse-signature-fail PROPERTIES TIMEOUT 40)
 
 ethos_test_opts(max-code-point-unicode.eo --max-code-point=0x10FFFF)
 ethos_test_opts(max-code-point-ascii.eo --max-code-point=127)
@@ -263,7 +290,7 @@ add_test(
   COMMAND
     ${CMAKE_COMMAND}
     "-DTEST_BINARY=$<TARGET_FILE:ethos>"
-    "-DTEST_ARGS=--max-code-point=0x110000"
+    "-DTEST_ARGS=--parse-signature;--max-code-point=0x110000"
     "-DTEST_FILE=${CMAKE_CURRENT_LIST_DIR}/max-code-point-invalid-fail.eo"
     "-DTEST_WORKDIR=${CMAKE_SOURCE_DIR}"
     "-DEXPECT_REGEX=invalid value for --max-code-point"
@@ -291,13 +318,13 @@ ethos_fail_test(check-sat-assuming-reference-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-reset-assertions-fail.eo
                 "was not part of the referenced assertions")
-ethos_fail_test(reference-define-fun-equation-fail.eo
+ethos_fail_test(reference-define-fun-equation-fail.pf
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-define-fun-forall-fail.eo
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-define-fun-capture-fail.eo
                 "The assumption @captured was not part of the referenced assertions")
-ethos_fail_test(reference-assert-after-check-sat-fail.eo
+ethos_fail_test(reference-assert-after-check-sat-fail.pf
                 "The assumption @p1 was not part of the referenced assertions")
 ethos_fail_test(let-proof-fail.cpc
                 "let is not supported in proofs")
@@ -330,13 +357,13 @@ ethos_fail_test(let-unary-apply-reference-fail.eo
                 "Non-function b as head of APPLY")
 ethos_fail_test(paren-mismatch-fail.eo
                 "Mismatched parentheses in SMT-LIBv2 term")
-ethos_fail_test(reference-no-query-fail.eo
+ethos_fail_test(reference-no-query-fail.pf
                 "Expected check-sat or check-sat-assuming in reference file")
-ethos_fail_test(reference-multiple-query-fail.eo
+ethos_fail_test(reference-multiple-query-fail.pf
                 "Reference files with multiple check-sat or check-sat-assuming commands are not supported")
 ethos_fail_test(reference-define-fun-no-binder-fail.eo
                 "Expected symbol 'forall' to be defined as a binder")
-ethos_fail_test(reference-define-const-equation-fail.eo
+ethos_fail_test(reference-define-const-equation-fail.pf
                 "was not part of the referenced assertions")
 ethos_fail_test(reference-push-pop.eo
                 "Expected Eunoia command, got .push.")
@@ -360,8 +387,8 @@ ethos_fail_test(reference-apply-no-operator.eo
                 "Error: .*reference-apply-no-operator.smt2:[0-9]+.[0-9]+: Expected an operator for _")
 ethos_fail_test(reference-apply-no-operator-head.eo
                 "Error: .*reference-apply-no-operator-head.smt2:[0-9]+.[0-9]+: Expected an operator for _")
-ethos_fail_test(assume-push-unclosed.eo
-                "Error: .*assume-push-unclosed.eo:[0-9]+.[0-9]+: This file did not preserve assumption scope")
+ethos_fail_test(assume-push-unclosed.pf
+                "Error: .*assume-push-unclosed.pf:[0-9]+.[0-9]+: This file did not preserve assumption scope")
 ethos_fail_test(declare-consts-twice.eo
                 "Error: .*declare-consts-twice.eo:[0-9]+.[0-9]+: Cannot set type rule for kind NUMERAL")
 ethos_fail_test(declare-consts-missing-numeral.eo
@@ -378,7 +405,7 @@ ethos_fail_test(requires-arity-fail.eo
                 "Error: .*requires-arity-fail.eo:[0-9]+.[0-9]+: A step of rule r failed to check")
 ethos_fail_test(list-op-arity-fail.eo
                 "Error: .*list-op-arity-fail.eo:[0-9]+.[0-9]+: A step of rule r failed to check")
-ethos_fail_test(reference-include-fail.eo
+ethos_fail_test(reference-include-fail.pf
                 "was not part of the referenced assertions")
 ethos_fail_test(string-control-char-fail.eo
                 "Control characters other than whitespace are not permitted in string literals")
