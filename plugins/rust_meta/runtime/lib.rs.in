@@ -670,9 +670,7 @@ impl Store {
     /// The fields of `t` as constructor `c` builds them, or `None` if `t`
     /// is not built by `c`. The misses are answered inline: `may_destruct`
     /// is false only where `destruct_full` answers `None`, and most of the
-    /// calls of a program's cases are misses. Generated code also tests
-    /// `may_destruct` before it calls a case whose patterns begin with
-    /// `destruct`, and so does not call it where it would answer `None`.
+    /// calls of a program's cases are misses.
     #[inline(always)]
     pub fn destruct(&mut self, c: Constructor, t: Term) -> CheckResult<Option<Vec<Term>>> {
         if !self.may_destruct(c, t) {
@@ -717,13 +715,12 @@ impl Store {
     }
     /// Whether the term `depth` function parts down from `t` (following
     /// applications) is the node `c` without fields: false only where a
-    /// pattern with that head, the constant `c`, cannot match. Generated
-    /// code tests it before it calls a case whose patterns begin so (see
-    /// `destruct`). True for an invalid handle, so that its error stays the
-    /// case's.
+    /// pattern with that head, the constant `c`, cannot match. A generated
+    /// case whose patterns begin so tests it first. True for an invalid
+    /// handle, so that its error stays the case's.
     ///
-    /// The guarded case is not quite the same as the case alone: where the
-    /// head is not `c`, the guard answers `Ok(None)` without the case's
+    /// The case with the test is not quite the same as without: where the
+    /// head is not `c`, the test answers `Ok(None)` without the case's
     /// `constant(c)`, which interns `c` if it is new and so can fail on the
     /// term limit (or, for a `c` with fields, with `InvalidConstructor`).
     /// The case would not match there either, so a run that the case

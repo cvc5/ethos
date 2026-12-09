@@ -1918,21 +1918,21 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
     return "{\"name\": " + js(fn) + ", \"lo\": " + std::to_string(lo)
            + ", \"hi\": " + std::to_string(hi) + "}";
   };
-  // A case whose patterns begin with a test that the runtime can make
-  // inline, reading the store only, is called through a function `try_<c>`
-  // that makes the test first and answers `None` where it fails: most calls
-  // of a program's cases are of cases that do not match, and the test is
-  // inlined into the function that tries them. The test is that of the
-  // first argument whose pattern is not a new parameter: `may_destruct`
-  // for a constructor applied to fields, or `head_is` for a constant (a
-  // node without fields) at the head of `depth` applications. (A wrapper
-  // rather than an `if` around the call where the cases are tried: in the
-  // Lean that Aeneas writes the rest of a function is nested in both
-  // branches of each `if`.) The guard skips a case only where it cannot
-  // match, but before the case's own work: a `head_is` guard that fails
-  // answers `None` without interning the constant, which the case alone
-  // would do first and which could fail on the term limit (see `head_is`).
-  std::vector<std::string> guards;
+  // A case whose first pattern that is not a new parameter is a constant
+  // (a node without fields) at the head of `depth` applications begins
+  // with `head_is`, a test that reads the store only, and answers `None`
+  // where it fails, before it builds the constant: most calls of a
+  // program's cases are of cases that do not match. (The test is in the
+  // case rather than in a function that calls it: such a function would be
+  // one more in the mutual block of a program whose cases call it back,
+  // and Lean's `partial_fixpoint` takes time superlinear in the size of
+  // that block. A case whose first pattern is a constructor applied to
+  // fields needs none: its `destruct` makes the cheap test `may_destruct`
+  // first.) The test answers `None` only where the case cannot match, but
+  // before the case's own work: it does not intern the constant, which the
+  // case alone would do first and which could fail on the term limit (see
+  // `head_is`).
+  std::vector<std::string> guards, guardTests;
   for (size_t c = 0; c < ncases; ++c)
   {
     std::string name = "case_" + std::to_string(c) + "_" + id;
@@ -1955,23 +1955,13 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
       }
       Kind k = t.getKind();
       std::string n, kind;
-      if (depth == 0 && (k == Kind::APPLY_OPAQUE || k == Kind::VARIABLE))
+      // a constant, which the case builds with `constant` (see `exprOf`)
+      // and compares with the term's head; not a variable, whose name is
+      // not that of a constructor even where it is spelled the same
+      if (t.getNumChildren() == 0 && !isLiteral(k) && k != Kind::PARAM
+          && k != Kind::PROGRAM_CONST && k != Kind::EVAL_MAX_CODE_POINT
+          && k != Kind::VARIABLE)
       {
-        n = k == Kind::VARIABLE ? "$emb_Var" : getName(t[0]);
-        if (!starts(n, "$native_apply_") && d_constructors.count(n) != 0)
-        {
-          kind = "destruct";
-          test = "s.may_destruct(Constructor::" + ident(n) + ", " + a + ")";
-        }
-      }
-      else if (t.getNumChildren() == 0 && !isLiteral(k) && k != Kind::PARAM
-               && k != Kind::PROGRAM_CONST && k != Kind::EVAL_MAX_CODE_POINT
-               && k != Kind::VARIABLE)
-      {
-        // (not a variable: its name is not that of a constructor, even
-        // where it is spelled the same)
-        // a constant, which the case builds with `constant` (see
-        // `exprOf`) and compares with the term's head
         n = k == Kind::TYPE        ? "$emb_Type"
             : k == Kind::BOOL_TYPE ? "$emb_Bool"
                                    : getName(t);
@@ -1984,24 +1974,14 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
       }
       if (!test.empty())
       {
-        name = "try_" + std::to_string(c) + "_" + id;
         guard = "{\"fn\": " + js(name) + ", \"kind\": \"" + kind
                 + "\", \"arg\": " + std::to_string(j) + ", \"ctor\": "
                 + js(n) + ", \"depth\": " + std::to_string(depth) + "}";
       }
       break;
     }
-    if (!test.empty())
-    {
-      // `finalize` takes a line that is exactly `#[inline(always)]` for the
-      // start of the function after it: this is the only place that writes
-      // one, and it must stay the line just before the `fn`.
-      out << "#[inline(always)]\nfn " << name << "(s: &mut Store" << params
-          << ") -> CheckResult<Option<" << result << ">> {\nif " << test
-          << " { case_" << c << "_" << id << "(s" << args
-          << ") } else { Ok(None) }\n}\n";
-    }
     guards.push_back(guard);
+    guardTests.push_back(test);
     level.push_back(name);
     members.push_back(member(level.back(), c, c + 1));
     ranges.emplace_back(c, c + 1);
@@ -2086,6 +2066,10 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
     const std::string ret = "CheckResult<Option<" + result + ">>";
     out << "fn case_" << c << "_" << id << "(s: &mut Store" << params << ") -> "
         << ret << " {\n";
+    if (!guardTests[c].empty())
+    {
+      out << "if !" << guardTests[c] << " {\nreturn Ok(None);\n}\n";
+    }
     std::ostringstream cs;
     Emitter e(*this, cs, shared);
     for (size_t j = 0; j < nargs; ++j)
@@ -2185,10 +2169,7 @@ void RustMetaReduce::finalize()
     bool commented = false;
     while (std::getline(in, line))
     {
-      // (a function that `emitProgram` asks to be inlined begins at its
-      // attribute)
-      bool comment =
-          starts(line, "// EO program ") || line == "#[inline(always)]";
+      bool comment = starts(line, "// EO program ");
       bool head = starts(line, "pub fn ") || starts(line, "fn ");
       if (!comment && (starts(line, "//") || starts(line, "#[")))
       {
