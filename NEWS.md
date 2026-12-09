@@ -1,6 +1,6 @@
 This file contains a summary of important user-visible changes.
 
-ethos 0.2.6
+ethos 0.3.0
 ===========
 
 - A signature file (`*.eo`) given on the command line is now read only with the new option `--parse-signature`, and is otherwise an error. This avoids proofs being mistaken for signatures because of their name; proofs should not be named `*.eo`. Files included via `include` or `--include` are unaffected.
@@ -26,6 +26,12 @@ ethos 0.2.6
 - Fixes a bug in reference checking where `let` captured bound variables. Binding a variable inside a `let` whose term has that variable free is now an error, instead of possibly capturing the variable. Note that `eo::define` in signatures and `define` in proofs are macros and are not affected: substituting them in the scope of a binder captures the variable as before.
 - Fixes a bug where tab, carriage return and newline characters in string literals and quoted symbols were silently dropped, e.g. `"a<TAB>b"` was read as `"ab"`, and bound variables `|a<TAB>b|` and `|ab|` were identified. Following cvc5, these characters are now an error in string literals, where they must be encoded as escape sequences, e.g. `\u{9}` for tab. In quoted symbols, they are now kept.
 - Reference files are now required to contain exactly one `check-sat` or `check-sat-assuming` command. The commands after it are parsed, but do not impact the reference assertions, since they are not part of the query.
+- `eo::gt` on binaries or hexadecimals now evaluates only if both have the same width.
+- The list operators, e.g. `eo::list_concat`, now evaluate only if their arguments are values, i.e. contain no builtin operator or program application that failed to evaluate.
+- Fixes `eo::extract` on binaries whose upper index is equal to the width, which is now cut to the last bit, as for strings.
+- `eo::concat` of binaries whose widths, or strings whose lengths, add up to more than 2^32 - 1, and `eo::extract` of strings longer than 2^32 - 1 characters, are now errors instead of overflowing.
+- Fixes a crash when applying an overloaded operator whose `:right-assoc-nil` terminator depends on its parameters.
+- Fixes memory leaks when terms and literals are deleted.
 
 ethos 0.2.5
 ===========
