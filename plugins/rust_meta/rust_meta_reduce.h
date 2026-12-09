@@ -58,6 +58,11 @@ class RustMetaReduce : public MetaReducePlugin
   void selectCaches(const std::set<std::string>& names);
   /** Whether a constructor is a user symbol, not an embedding or meta one. */
   static bool isUserConstructor(const std::string& name);
+  /**
+   * How the runtime represents what the constructor `name` builds: the
+   * name of its `Embedding` (`Data` for a node).
+   */
+  static std::string embeddingOf(const std::string& name);
   std::string schema() const;
   /** The constructors by name, for the runtime's front part. */
   std::string constructorNames() const;

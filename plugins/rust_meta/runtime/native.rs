@@ -382,7 +382,10 @@ impl Store {
     }
     fn native_string(&self, x: Term) -> CheckResult<&EoString> {
         match self.view(x)? {
-            TermData::Native(Lit::Str(s)) => Ok(s),
+            TermData::Native(l) => match &**l {
+                Lit::Str(s) => Ok(s),
+                _ => Err(CheckError::InvalidNative),
+            },
             _ => Err(CheckError::InvalidNative),
         }
     }

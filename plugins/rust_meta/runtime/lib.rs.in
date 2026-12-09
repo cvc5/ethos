@@ -123,14 +123,46 @@ pub struct Term(u32);
 /// The structural embedding. Native fields have a separate representation
 /// from object-language literals. Nodes carry the generated constructor tag;
 /// their child count is checked against the generated schema on construction.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// No derived PartialEq or Debug (Debug goes through TermDataView), and
+/// literals compare as `**x == **y`: Box's own impls are ones the Lean
+/// translation can only declare, not define.
+#[derive(Clone)]
 pub enum TermData {
+    Stuck,
+    Literal(Box<Lit>),
+    Native(Box<Lit>),
+    UserOp(Constructor),
+    Apply(Term, Term),
+    Node(Constructor, Vec<Term>),
+}
+
+/// TermData with the literals unboxed, for Debug: it prints as the derived
+/// Debug of TermData would, without going through Box's impl. It owns its
+/// fields (a copy, only made to print): Aeneas cannot translate the derived
+/// Debug of an enum with borrowed fields.
+#[derive(Debug)]
+#[allow(dead_code)] // only the derived Debug reads the fields
+enum TermDataView {
     Stuck,
     Literal(Lit),
     Native(Lit),
     UserOp(Constructor),
     Apply(Term, Term),
     Node(Constructor, Vec<Term>),
+}
+
+impl core::fmt::Debug for TermData {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let view = match self {
+            TermData::Stuck => TermDataView::Stuck,
+            TermData::Literal(l) => TermDataView::Literal((**l).clone()),
+            TermData::Native(l) => TermDataView::Native((**l).clone()),
+            TermData::UserOp(c) => TermDataView::UserOp(*c),
+            TermData::Apply(a, b) => TermDataView::Apply(*a, *b),
+            TermData::Node(c, args) => TermDataView::Node(*c, args.clone()),
+        };
+        view.fmt(f)
+    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -225,6 +257,10 @@ pub struct Store {
     /// guess before the first search); no invariant relates it to the
     /// store.
     constants: Vec<u32>,
+    /// The handles of the object literals `false` and `true`, indexed by
+    /// the value: as `constants`, a guess that `boolean` checks before it
+    /// answers it, so no invariant relates it to the store.
+    booleans: [u32; 2],
 }
 impl Default for Store {
     fn default() -> Self {
@@ -246,6 +282,7 @@ impl Store {
             state_jumps: Vec::new(),
             list_ends: Vec::new(),
             constants: vec![0; CONSTRUCTOR_COUNT],
+            booleans: [0; 2],
         };
         store.place(Term(0), hash);
         store
@@ -310,11 +347,11 @@ impl Store {
                 _ => false,
             },
             TermData::Literal(x) => match b {
-                TermData::Literal(y) => x == y,
+                TermData::Literal(y) => **x == **y,
                 _ => false,
             },
             TermData::Native(x) => match b {
-                TermData::Native(y) => x == y,
+                TermData::Native(y) => **x == **y,
                 _ => false,
             },
             TermData::UserOp(c) => match b {
@@ -449,13 +486,34 @@ impl Store {
             Lit::Hex(b) => Lit::Binary(b),
             l => l,
         };
-        self.intern(TermData::Literal(literal))
+        self.intern(TermData::Literal(Box::new(literal)))
     }
     pub fn raw(&mut self, literal: Lit) -> CheckResult<Term> {
-        self.intern(TermData::Native(literal))
+        self.intern(TermData::Native(Box::new(literal)))
     }
     pub fn boolean(&mut self, b: bool) -> CheckResult<Term> {
-        self.literal(Lit::Boolean(b))
+        let i = b as usize;
+        let t = Term(self.booleans[i]);
+        if let Some(x) = self.bool_lit(t) {
+            if x == b {
+                return Ok(t);
+            }
+        }
+        let t = self.literal(Lit::Boolean(b))?;
+        self.booleans[i] = t.0;
+        Ok(t)
+    }
+    /// The value of `t` if it is a Boolean object literal (`None` for an
+    /// invalid handle too).
+    #[inline(always)]
+    fn bool_lit(&self, t: Term) -> Option<bool> {
+        match self.nodes.get(t.0 as usize) {
+            Some(TermData::Literal(l)) => match **l {
+                Lit::Boolean(b) => Some(b),
+                _ => None,
+            },
+            _ => None,
+        }
     }
     pub fn numeral(&mut self, n: Integer) -> CheckResult<Term> {
         self.literal(Lit::Numeral(n))
@@ -465,9 +523,10 @@ impl Store {
     }
     pub fn boolean_value(&self, t: Term, native: bool) -> CheckResult<Option<bool>> {
         Ok(match (native, self.view(t)?) {
-            (false, TermData::Literal(Lit::Boolean(b))) | (true, TermData::Native(Lit::Boolean(b))) => {
-                Some(*b)
-            }
+            (false, TermData::Literal(l)) | (true, TermData::Native(l)) => match **l {
+                Lit::Boolean(b) => Some(b),
+                _ => None,
+            },
             _ => None,
         })
     }
@@ -578,7 +637,7 @@ impl Store {
     }
     /// An object literal from the native value `v` of its kind.
     fn construct_literal(&mut self, e: Embedding, v: Term) -> CheckResult<Term> {
-        let literal = match self.view(v)? {
+        let literal: &Lit = match self.view(v)? {
             TermData::Native(literal) => literal,
             _ => return Err(CheckError::InvalidNative),
         };
@@ -608,7 +667,74 @@ impl Store {
         }
         self.literal(Lit::Binary(BitVec::new(w.to_u32(), &v)))
     }
+    /// The fields of `t` as constructor `c` builds them, or `None` if `t`
+    /// is not built by `c`. The misses are answered inline: `may_destruct`
+    /// is false only where `destruct_full` answers `None`, and most of the
+    /// calls of a program's cases are misses. Generated code also tests
+    /// `may_destruct` before it calls a case whose patterns begin with
+    /// `destruct`, and so does not call it where it would answer `None`.
+    #[inline(always)]
     pub fn destruct(&mut self, c: Constructor, t: Term) -> CheckResult<Option<Vec<Term>>> {
+        if !self.may_destruct(c, t) {
+            return Ok(None);
+        }
+        self.destruct_full(c, t)
+    }
+    /// Whether `destruct(c, t)` can be a hit: false only where
+    /// `destruct_full` answers `None`, its tests made in the same order
+    /// (true on an invalid handle, so that its error stays `destruct`'s).
+    /// It reads the store only.
+    #[inline(always)]
+    pub(crate) fn may_destruct(&self, c: Constructor, t: Term) -> bool {
+        let Some(d) = self.nodes.get(t.0 as usize) else {
+            return true;
+        };
+        let e = c.embedding();
+        if let Embedding::UOp = e {
+            return match d {
+                // (not the arity: `destruct_user` adds one to the number of
+                // fields, which may overflow, and a test without it stays
+                // provably the same as `destruct_full`)
+                TermData::Node(u, _) => u.is_user(),
+                _ => false,
+            };
+        }
+        match d {
+            TermData::Stuck => matches!(e, Embedding::Stuck),
+            TermData::Apply(..) => matches!(e, Embedding::Apply),
+            // (`destruct_literal` answers `None` for these two)
+            TermData::Literal(_) => !matches!(e, Embedding::Data | Embedding::Var),
+            TermData::Node(x, _) => x.code() == c.code(),
+            _ => false,
+        }
+    }
+    /// Whether the term `depth` function parts down from `t` (following
+    /// applications) is the node `c` without fields: false only where a
+    /// pattern with that head, the constant `c`, cannot match. Generated
+    /// code tests it before it calls a case whose patterns begin so (see
+    /// `destruct`). True for an invalid handle, so that its error stays the
+    /// case's.
+    #[inline(always)]
+    pub(crate) fn head_is(&self, t: Term, depth: u32, c: Constructor) -> bool {
+        let mut t = t;
+        let mut d = 0;
+        while d < depth {
+            match self.nodes.get(t.0 as usize) {
+                Some(TermData::Apply(f, _)) => t = *f,
+                Some(_) => return false,
+                None => return true,
+            }
+            d += 1;
+        }
+        match self.nodes.get(t.0 as usize) {
+            Some(TermData::Node(x, f)) => x.code() == c.code() && f.is_empty(),
+            Some(_) => false,
+            None => true,
+        }
+    }
+    /// `destruct` where `may_destruct` is true, out of line.
+    #[inline(never)]
+    fn destruct_full(&mut self, c: Constructor, t: Term) -> CheckResult<Option<Vec<Term>>> {
         // Matching by reference: only what is returned is copied.
         let e = c.embedding();
         if let Embedding::UOp = e {
@@ -704,11 +830,14 @@ impl Store {
         }
         // None: not a native numeral; Some(None): never reaches 0.
         let n: Option<Option<u64>> = match self.view(index)? {
-            TermData::Native(Lit::Numeral(n)) => Some(if n.sgn() >= 0 && n.fits_u32() {
-                Some(u64::from(n.to_u32()))
-            } else {
-                None
-            }),
+            TermData::Native(l) => match &**l {
+                Lit::Numeral(n) => Some(if n.sgn() >= 0 && n.fits_u32() {
+                    Some(u64::from(n.to_u32()))
+                } else {
+                    None
+                }),
+                _ => None,
+            },
             _ => None,
         };
         match n {
@@ -838,19 +967,28 @@ impl Store {
     }
     fn raw_int(&self, t: Term) -> CheckResult<Integer> {
         match self.view(t)? {
-            TermData::Native(Lit::Numeral(n)) => Ok(n.clone()),
+            TermData::Native(l) => match &**l {
+                Lit::Numeral(n) => Ok(n.clone()),
+                _ => Err(CheckError::InvalidNative),
+            },
             _ => Err(CheckError::InvalidNative),
         }
     }
     fn raw_rat(&self, t: Term) -> CheckResult<Rational> {
         match self.view(t)? {
-            TermData::Native(Lit::Rational(n)) => Ok(n.clone()),
+            TermData::Native(l) => match &**l {
+                Lit::Rational(n) => Ok(n.clone()),
+                _ => Err(CheckError::InvalidNative),
+            },
             _ => Err(CheckError::InvalidNative),
         }
     }
     pub(crate) fn object_index(&self, t: Term) -> CheckResult<Option<u32>> {
         Ok(match self.view(t)? {
-            TermData::Literal(Lit::Numeral(n)) if n.fits_u32() => Some(n.to_u32()),
+            TermData::Literal(l) => match &**l {
+                Lit::Numeral(n) if n.fits_u32() => Some(n.to_u32()),
+                _ => None,
+            },
             _ => None,
         })
     }
@@ -859,11 +997,13 @@ impl Store {
         let e = match d {
             TermData::Stuck => Embedding::Stuck,
             TermData::Apply(..) => Embedding::Apply,
-            TermData::Literal(Lit::Boolean(_)) => Embedding::Boolean,
-            TermData::Literal(Lit::Numeral(_)) => Embedding::Numeral,
-            TermData::Literal(Lit::Rational(_) | Lit::Decimal(_)) => Embedding::Rational,
-            TermData::Literal(Lit::Str(_)) => Embedding::Str,
-            TermData::Literal(Lit::Binary(_) | Lit::Hex(_)) => Embedding::Binary,
+            TermData::Literal(l) => match **l {
+                Lit::Boolean(_) => Embedding::Boolean,
+                Lit::Numeral(_) => Embedding::Numeral,
+                Lit::Rational(_) | Lit::Decimal(_) => Embedding::Rational,
+                Lit::Str(_) => Embedding::Str,
+                Lit::Binary(_) | Lit::Hex(_) => Embedding::Binary,
+            },
             TermData::Node(c, _) => return Ok(c.order_key()),
             TermData::Native(_) => return Ok((0, 0)),
             TermData::UserOp(c) => return Ok(c.order_key()),
@@ -1099,7 +1239,50 @@ impl Store {
         })
     }
     /// An operator on literals.
+    /// The Boolean operators on Boolean literals (one for `not`, two for the
+    /// others), the most frequent calls of `builtin_literal`, without making
+    /// `Lit`s of them: what `Lit::evaluate` gives them, from the handles
+    /// `boolean` remembers. `None` for other operators and arguments. (A
+    /// function of its own, and each case returning: Aeneas copies what
+    /// follows a `match` into each of its cases.)
+    #[inline(always)]
+    fn builtin_boolean(&mut self, op: EvalOp, args: &[Term]) -> Option<CheckResult<Term>> {
+        match op {
+            EvalOp::Not => {
+                if args.len() != 1 {
+                    return None;
+                }
+                match self.bool_lit(args[0]) {
+                    Some(a) => Some(self.boolean(!a)),
+                    None => None,
+                }
+            }
+            EvalOp::And | EvalOp::Or | EvalOp::Xor => {
+                if args.len() != 2 {
+                    return None;
+                }
+                let a = match self.bool_lit(args[0]) {
+                    Some(a) => a,
+                    None => return None,
+                };
+                let b = match self.bool_lit(args[1]) {
+                    Some(b) => b,
+                    None => return None,
+                };
+                let r = match op {
+                    EvalOp::And => a && b,
+                    EvalOp::Or => a || b,
+                    _ => a != b,
+                };
+                Some(self.boolean(r))
+            }
+            _ => None,
+        }
+    }
     fn builtin_literal(&mut self, op: EvalOp, args: &[Term]) -> CheckResult<Term> {
+        if let Some(r) = self.builtin_boolean(op, args) {
+            return r;
+        }
         let lits = match self.literals(args) {
             Some(lits) => lits,
             None => return Ok(self.stuck()),
@@ -1154,7 +1337,7 @@ impl Store {
     /// The literal that the term is, if it is an object literal.
     fn literal_of(&self, t: Term) -> Option<Lit> {
         match self.view(t) {
-            Ok(TermData::Literal(literal)) => Some(literal.clone()),
+            Ok(TermData::Literal(literal)) => Some((**literal).clone()),
             _ => None,
         }
     }
@@ -1164,7 +1347,7 @@ impl Store {
             return self.is_variable(x);
         }
         Ok(match self.view(x)? {
-            TermData::Literal(literal) => match literal {
+            TermData::Literal(literal) => match **literal {
                 Lit::Numeral(_) => op == EvalOp::IsZ,
                 Lit::Rational(_) => op == EvalOp::IsQ,
                 Lit::Binary(_) => op == EvalOp::IsBin,

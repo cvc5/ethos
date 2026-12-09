@@ -481,6 +481,39 @@ bool RustMetaReduce::isUserConstructor(const std::string& name)
          && !starts(name, "$smt_");
 }
 
+namespace {
+/**
+ * The constructors of the embedding of terms that the runtime represents
+ * otherwise than as a node, with their `Embedding`, decided here from the
+ * name so that the runtime compares no names.
+ */
+const std::vector<std::pair<std::string, std::string>>& embeddings()
+{
+  static const std::vector<std::pair<std::string, std::string>> table{
+      {"$emb_Stuck", "Stuck"},
+      {"$emb_Apply", "Apply"},
+      {"$emb_Boolean", "Boolean"},
+      {"$emb_Numeral", "Numeral"},
+      {"$emb_Rational", "Rational"},
+      {"$emb_String", "Str"},
+      {"$emb_Binary", "Binary"},
+      {"$emb_Var", "Var"}};
+  return table;
+}
+}  // namespace
+
+std::string RustMetaReduce::embeddingOf(const std::string& name)
+{
+  for (const auto& e : embeddings())
+  {
+    if (name == e.first)
+    {
+      return e.second;
+    }
+  }
+  return starts(name, "$emb_UOp") ? "UOp" : "Data";
+}
+
 std::string RustMetaReduce::schema() const
 {
   std::ostringstream out;
@@ -568,30 +601,12 @@ std::string RustMetaReduce::schema() const
     out << "Self::" << ident(name) << " => (" << tag << ", " << subtag
         << "),\n";
   }
-  // How the runtime represents what each constructor builds, decided here
-  // from the constructor's name in the embedding of terms, so that the
-  // runtime compares no names.
-  static const std::vector<std::pair<std::string, std::string>> embeddings{
-      {"$emb_Stuck", "Stuck"},
-      {"$emb_Apply", "Apply"},
-      {"$emb_Boolean", "Boolean"},
-      {"$emb_Numeral", "Numeral"},
-      {"$emb_Rational", "Rational"},
-      {"$emb_String", "Str"},
-      {"$emb_Binary", "Binary"},
-      {"$emb_Var", "Var"}};
+  // How the runtime represents what each constructor builds (embeddingOf).
   out << "}}\npub fn embedding(self) -> Embedding { match self {\n";
   for (const auto& c : d_constructors)
   {
-    std::string embedding = starts(c.first, "$emb_UOp") ? "UOp" : "";
-    for (const auto& e : embeddings)
-    {
-      if (c.first == e.first)
-      {
-        embedding = e.second;
-      }
-    }
-    if (!embedding.empty())
+    std::string embedding = embeddingOf(c.first);
+    if (embedding != "Data")
     {
       out << "Self::" << ident(c.first) << " => Embedding::" << embedding
           << ",\n";
@@ -600,7 +615,7 @@ std::string RustMetaReduce::schema() const
   out << "_ => Embedding::Data, }}\n"
          "/// The constructor of an embedding that has exactly one.\n"
          "pub fn of_embedding(e: Embedding) -> Option<Self> { match e {\n";
-  for (const auto& e : embeddings)
+  for (const auto& e : embeddings())
   {
     if (d_constructors.count(e.first) != 0)
     {
@@ -1903,9 +1918,82 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
     return "{\"name\": " + js(fn) + ", \"lo\": " + std::to_string(lo)
            + ", \"hi\": " + std::to_string(hi) + "}";
   };
+  // A case whose patterns begin with a test that the runtime can make
+  // inline, reading the store only, is called through a function `try_<c>`
+  // that makes the test first and answers `None` where it fails: most calls
+  // of a program's cases are of cases that do not match, and the test is
+  // inlined into the function that tries them. The test is that of the
+  // first argument whose pattern is not a new parameter: `may_destruct`
+  // for a constructor applied to fields, or `head_is` for a constant (a
+  // node without fields) at the head of `depth` applications. (A wrapper
+  // rather than an `if` around the call where the cases are tried: in the
+  // Lean that Aeneas writes the rest of a function is nested in both
+  // branches of each `if`.)
+  std::vector<std::string> guards;
   for (size_t c = 0; c < ncases; ++c)
   {
-    level.push_back("case_" + std::to_string(c) + "_" + id);
+    std::string name = "case_" + std::to_string(c) + "_" + id;
+    Expr pat = p.body[c][0];
+    std::string test, guard = "null";
+    std::set<Expr> bound;
+    for (size_t j = 0; j + 1 < pat.getNumChildren(); ++j)
+    {
+      Expr t = pat[j + 1];
+      if (t.getKind() == Kind::PARAM && bound.insert(t).second)
+      {
+        continue;
+      }
+      std::string a = "a" + std::to_string(j);
+      size_t depth = 0;
+      while (t.getKind() == Kind::APPLY && t.getNumChildren() == 2)
+      {
+        t = t[0];
+        ++depth;
+      }
+      Kind k = t.getKind();
+      std::string n, kind;
+      if (depth == 0 && (k == Kind::APPLY_OPAQUE || k == Kind::VARIABLE))
+      {
+        n = k == Kind::VARIABLE ? "$emb_Var" : getName(t[0]);
+        if (!starts(n, "$native_apply_") && d_constructors.count(n) != 0)
+        {
+          kind = "destruct";
+          test = "s.may_destruct(Constructor::" + ident(n) + ", " + a + ")";
+        }
+      }
+      else if (t.getNumChildren() == 0 && !isLiteral(k) && k != Kind::PARAM
+               && k != Kind::PROGRAM_CONST && k != Kind::EVAL_MAX_CODE_POINT)
+      {
+        // a constant, which the case builds with `constant` (see
+        // `exprOf`) and compares with the term's head
+        n = k == Kind::TYPE        ? "$emb_Type"
+            : k == Kind::BOOL_TYPE ? "$emb_Bool"
+                                   : getName(t);
+        if (d_constructors.count(n) != 0 && embeddingOf(n) == "Data")
+        {
+          kind = "head";
+          test = "s.head_is(" + a + ", " + std::to_string(depth)
+                 + ", Constructor::" + ident(n) + ")";
+        }
+      }
+      if (!test.empty())
+      {
+        name = "try_" + std::to_string(c) + "_" + id;
+        guard = "{\"fn\": " + js(name) + ", \"kind\": \"" + kind
+                + "\", \"arg\": " + std::to_string(j) + ", \"ctor\": "
+                + js(n) + ", \"depth\": " + std::to_string(depth) + "}";
+      }
+      break;
+    }
+    if (!test.empty())
+    {
+      out << "#[inline(always)]\nfn " << name << "(s: &mut Store" << params
+          << ") -> CheckResult<Option<" << result << ">> {\nif " << test
+          << " { case_" << c << "_" << id << "(s" << args
+          << ") } else { Ok(None) }\n}\n";
+    }
+    guards.push_back(guard);
+    level.push_back(name);
     members.push_back(member(level.back(), c, c + 1));
     ranges.emplace_back(c, c + 1);
   }
@@ -2016,10 +2104,14 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
     traced += std::string(c == 0 ? "" : ",\n      ") + "{"
               + shared.takeCase(nargs, again) + "}";
   }
-  std::string top, stuckList;
+  std::string top, stuckList, guarded;
   for (size_t i = 0; i < members.size(); ++i)
   {
     top += (i == 0 ? "" : ", ") + members[i];
+  }
+  for (size_t c = 0; c < guards.size(); ++c)
+  {
+    guarded += (c == 0 ? "" : ", ") + guards[c];
   }
   for (size_t i = 0; i < stuckArgs.size(); ++i)
   {
@@ -2028,7 +2120,8 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
   record(std::string(", \"kind\": \"cases\", \"loop\": ")
          + (loop ? "true" : "false") + ", \"stuck\": [" + stuckList
          + "], \"groups\": [" + groups + "], \"top\": [" + top
-         + "],\n    \"cases\": [\n      " + traced + "]");
+         + "], \"guards\": [" + guarded + "],\n    \"cases\": [\n      "
+         + traced + "]");
   // Helpers are module items; emit them after the functions that call them.
   out << helpers.str();
   return out.str();
@@ -2083,7 +2176,10 @@ void RustMetaReduce::finalize()
     bool commented = false;
     while (std::getline(in, line))
     {
-      bool comment = starts(line, "// EO program ");
+      // (a function that `emitProgram` asks to be inlined begins at its
+      // attribute)
+      bool comment =
+          starts(line, "// EO program ") || line == "#[inline(always)]";
       bool head = starts(line, "pub fn ") || starts(line, "fn ");
       if (!comment && (starts(line, "//") || starts(line, "#[")))
       {

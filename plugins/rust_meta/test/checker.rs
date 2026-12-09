@@ -102,12 +102,8 @@ fn primitive_edge_cases_and_interning() {
     let x = s.numeral(Integer::parse("-7", 10).unwrap()).unwrap();
     let y = s.numeral(Integer::from(2u32)).unwrap();
     let q = s.builtin(EvalOp::IntDiv, &[x, y]).unwrap();
-    assert_eq!(
-        s.view(q),
-        Ok(&TermData::Literal(Lit::Numeral(
-            Integer::parse("-4", 10).unwrap()
-        )))
-    );
+    let minus_four = Lit::Numeral(Integer::parse("-4", 10).unwrap());
+    assert!(matches!(s.view(q), Ok(TermData::Literal(l)) if **l == minus_four));
     let zero = s.numeral(Integer::zero()).unwrap();
     assert_eq!(s.builtin(EvalOp::IntDiv, &[x, zero]), Ok(s.stuck()));
     let stuck = s.stuck();

@@ -41,15 +41,21 @@ impl TypeEntry {
 
 struct ProgramEntry {
     program: ProgramId,
-    args: Vec<Term>,
+    /// The key's arguments are `keys[start..start + len]`.
+    start: u32,
+    len: u32,
     result: Term,
 }
 
-/// An open-addressed table. Slots contain entry indices plus one; zero is
-/// empty. Keys are compared in full after hashing, including program and arity.
+/// An open-addressed table. A slot holds the low 32 bits of its key's hash
+/// and the entry index plus one; an index of zero is empty. A probe compares
+/// the hashes first, then the keys in full, including program and arity.
+/// The keys are kept in one vector, `keys`, rather than one per entry.
 struct ProgramCache {
     entries: Vec<ProgramEntry>,
-    slots: Vec<u32>,
+    /// The arguments of all keys, one after the other.
+    keys: Vec<Term>,
+    slots: Vec<(u32, u32)>,
     max_entries: usize,
 }
 
@@ -57,11 +63,13 @@ impl ProgramCache {
     fn new(max_entries: usize) -> Self {
         Self {
             entries: Vec::new(),
+            keys: Vec::new(),
             slots: Vec::new(),
             max_entries,
         }
     }
 
+    #[inline(always)]
     fn hash(program: ProgramId, args: &[Term]) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ u64::from(program.0);
         let mut i = 0;
@@ -74,13 +82,16 @@ impl ProgramCache {
         hash ^ (hash >> 32)
     }
 
-    fn matches(entry: &ProgramEntry, program: ProgramId, args: &[Term]) -> bool {
-        if entry.program.0 != program.0 || entry.args.len() != args.len() {
+    #[inline(always)]
+    fn matches(&self, entry: &ProgramEntry, program: ProgramId, args: &[Term]) -> bool {
+        if entry.program.0 != program.0 || entry.len as usize != args.len() {
             return false;
         }
+        let start = entry.start as usize;
+        let key = &self.keys[start..start + args.len()];
         let mut i = 0;
         while i < args.len() {
-            if entry.args[i].0 != args[i].0 {
+            if key[i].0 != args[i].0 {
                 return false;
             }
             i += 1;
@@ -90,12 +101,16 @@ impl ProgramCache {
 
     /// The table is nonempty, has a power-of-two length, and is at most half
     /// full, so probing always reaches an empty slot.
-    fn find(&self, program: ProgramId, args: &[Term]) -> usize {
+    #[inline(always)]
+    fn find(&self, program: ProgramId, args: &[Term], hash: u64) -> usize {
         let mask = self.slots.len() - 1;
-        let mut slot = (Self::hash(program, args) as usize) & mask;
+        let h = hash as u32;
+        let mut slot = (hash as usize) & mask;
         loop {
-            let index = self.slots[slot];
-            if index == 0 || Self::matches(&self.entries[(index - 1) as usize], program, args) {
+            let (sh, index) = self.slots[slot];
+            if index == 0
+                || (sh == h && self.matches(&self.entries[(index - 1) as usize], program, args))
+            {
                 return slot;
             }
             slot = (slot + 1) & mask;
@@ -106,8 +121,8 @@ impl ProgramCache {
         if self.slots.is_empty() {
             return None;
         }
-        let slot = self.find(program, args);
-        let index = self.slots[slot];
+        let slot = self.find(program, args, Self::hash(program, args));
+        let index = self.slots[slot].1;
         if index == 0 {
             None
         } else {
@@ -124,15 +139,20 @@ impl ProgramCache {
             };
             size
         };
-        let mut slots = vec![0; size];
+        let mut slots = vec![(0u32, 0u32); size];
         let mut i = 0;
-        while i < self.entries.len() {
-            let entry = &self.entries[i];
-            let mut slot = (Self::hash(entry.program, &entry.args) as usize) & (size - 1);
-            while slots[slot] != 0 {
-                slot = (slot + 1) & (size - 1);
+        while i < self.slots.len() {
+            let (h, index) = self.slots[i];
+            if index != 0 {
+                let entry = &self.entries[(index - 1) as usize];
+                let start = entry.start as usize;
+                let hash = Self::hash(entry.program, &self.keys[start..start + entry.len as usize]);
+                let mut slot = (hash as usize) & (size - 1);
+                while slots[slot].1 != 0 {
+                    slot = (slot + 1) & (size - 1);
+                }
+                slots[slot] = (h, index);
             }
-            slots[slot] = (i as u32) + 1;
             i += 1;
         }
         self.slots = slots;
@@ -143,32 +163,39 @@ impl ProgramCache {
         if self.entries.len() >= self.max_entries || self.entries.len() >= u32::MAX as usize {
             return;
         }
+        // An entry's key, `keys[start..start + len]`, is within a `u32`.
+        if args.len() > u32::MAX as usize || self.keys.len() > u32::MAX as usize - args.len() {
+            return;
+        }
         if self.entries.len() >= self.slots.len() / 2 && !self.grow() {
             return;
         }
-        let slot = self.find(program, args);
-        if self.slots[slot] != 0 {
+        let hash = Self::hash(program, args);
+        let slot = self.find(program, args, hash);
+        if self.slots[slot].1 != 0 {
             return;
         }
-        let mut key = Vec::new();
+        let start = self.keys.len() as u32;
         let mut i = 0;
         while i < args.len() {
-            key.push(args[i]);
+            self.keys.push(args[i]);
             i += 1;
         }
         self.entries.push(ProgramEntry {
             program,
-            args: key,
+            start,
+            len: args.len() as u32,
             result,
         });
-        self.slots[slot] = self.entries.len() as u32;
+        self.slots[slot] = (hash as u32, self.entries.len() as u32);
     }
 
     fn clear(&mut self) {
         self.entries = Vec::new();
+        self.keys = Vec::new();
         let mut i = 0;
         while i < self.slots.len() {
-            self.slots[i] = 0;
+            self.slots[i] = (0, 0);
             i += 1;
         }
     }
