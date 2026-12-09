@@ -60,6 +60,16 @@ int main( int argc, char* argv[] )
       }
       continue;
     }
+    if (arg.compare(0, 23, "--reference-define-fun=") == 0)
+    {
+      std::string val = arg.substr(23);
+      if (!opts.setOptionValue("reference-define-fun", val))
+      {
+        EO_FATAL() << "Error: invalid value for --reference-define-fun: \""
+                   << val << "\", must be quant, ho or macro";
+      }
+      continue;
+    }
     bool isInclude = (arg.compare(0, 10, "--include=") == 0);
     if (isInclude || arg.compare(0, 12, "--reference=") == 0)
     {
@@ -83,8 +93,7 @@ int main( int argc, char* argv[] )
       out << "     --no-print-dag: do not dagify the output of terms in error messages and trace messages." << std::endl;
       out << "--no-rule-sym-table: do not use a separate symbol table for proof rules and declared terms." << std::endl;
       out << "      --reference=X: includes the file specified by X as a reference file." << std::endl;
-      out << "--reference-define-fun: in reference files, treat define-fun and define-const as definitions that are expanded, instead of as reference assertions. An expansion that would capture a variable is an error." << std::endl;
-      out << "--reference-define-fun-ho: in reference files, assume a define-fun with arguments as the higher-order equality (= f (lambda (x) t)) instead of (forall (x) (= (f x) t))." << std::endl;
+      out << "--reference-define-fun=X: in reference files, interpret define-fun and define-const as reference assertions, where a define-fun with arguments is (forall (x) (= (f x) t)) if X is quant (the default) or (= f (lambda (x) t)) if X is ho, or, if X is macro, as definitions that are expanded, where an expansion that would capture a variable is an error." << std::endl;
       out << "--require-proof-of-false: require the last proof step at level zero to prove false." << std::endl;
       out << "      --show-config: displays the build information for this binary." << std::endl;
       out << "            --stats: enables detailed statistics." << std::endl;

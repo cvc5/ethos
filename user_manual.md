@@ -2119,11 +2119,11 @@ In particular, when the command `(reference "file.smt2")` is read, Ethos will pa
 The declaration commands in this file will be treated as normal, that is, they will populate the symbol table of Ethos as they normally would if they were to appear in an `*.eo` input.
 The commands `define-fun` and `define-const` in reference files are interpreted as reference assertions that define the symbol.
 A definition without parameters, i.e. `(define-fun c () T t)` or `(define-const c T t)`, is the reference assertion `(= c t)`.
-A definition with parameters `(define-fun f ((x1 T1) ... (xn Tn)) T t)` is by default the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`, and is instead the higher-order equality `(= f (lambda (x1 ... xn) t))` if the option `reference-define-fun-ho` is enabled.
+A definition with parameters `(define-fun f ((x1 T1) ... (xn Tn)) T t)` is by default the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`, and is instead the higher-order equality `(= f (lambda (x1 ... xn) t))` if the option `reference-define-fun` is set to `ho`.
 Here, `x1 ... xn` are bound (object-level) variables, i.e. `(eo::var "x1" T1) ... (eo::var "xn" Tn)`, and the body `t` is as written.
 This requires the signature to define `=` and, for definitions with parameters, `forall` (respectively `lambda`) as a binder.
 Note that defined symbols are not expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `(f a)`.
-If the option `reference-define-fun` is enabled, `define-fun` and `define-const` in reference files are instead macros, which are not reference assertions, and which are expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `t` where `x1` is replaced by `a`.
+If the option `reference-define-fun` is set to `macro`, `define-fun` and `define-const` in reference files are instead macros, which are not reference assertions, and which are expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `t` where `x1` is replaced by `a`.
 Like `let`, this expansion does not rename the variables bound in `t`.
 Hence, it is an error if a variable free in an argument is bound in `t` by a binder in whose scope the corresponding parameter occurs, since the variable would be captured.
 For example, given `(define-fun P ((y Int)) Bool (exists ((x Int)) (distinct x y)))`, the term `(forall ((x Int)) (P x))` is an error, whereas `(forall ((z Int)) (P z))` is the term `(forall ((z Int)) (exists ((x Int)) (distinct x z)))`.
@@ -2222,13 +2222,16 @@ They do not impact how signature files (*.eo) are parsed:
 - `--no-normalize-dec`: do not treat decimal literals as syntax sugar for rational literals.
 - `--no-normalize-hex`: do not treat hexadecimal literals as syntax sugar for binary literals.
 - `--no-parse-let`: do not treat `let` in reference files as a builtin symbol for specifying a macro. Note that `let` is never supported in proofs, which should use `define` instead.
-- `--reference-define-fun`: in reference files, interpret `define-fun` and `define-const` as macros that are expanded in the remainder of the file, instead of as reference assertions. An expansion that would capture a variable is an error.
-- `--reference-define-fun-ho`: in reference files, interpret a `define-fun` with parameters as the higher-order equality `(= f (lambda (x1 ... xn) t))` instead of the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
+- `--reference-define-fun=X`: how `define-fun` and `define-const` in reference files are interpreted, where `X` is one of:
+  - `quant` (default): as reference assertions, where a `define-fun` with parameters is the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
+  - `ho`: as reference assertions, where a `define-fun` with parameters is the higher-order equality `(= f (lambda (x1 ... xn) t))`.
+  - `macro`: as macros that are expanded in the remainder of the file, instead of as reference assertions. An expansion that would capture a variable is an error.
 
 Most of the above options can also be set via `set-option` commands within proofs or Eunoia scripts.
 For example, the command `(set-option :normalize-num true)` tells Ethos to normalize numerals always.
 Further note that option names in this interface should exclude `no-`, which is equivalent to setting the value of the option to false.
 As another example, `(set-option :normalize-dec false)` is equivalent to the command line option `--no-normalize-dec`.
+An option with a value is set by giving the value as a symbol, e.g. `(set-option :reference-define-fun ho)` is equivalent to the command line option `--reference-define-fun=ho`.
 
 <a name="full-syntax"></a>
 
