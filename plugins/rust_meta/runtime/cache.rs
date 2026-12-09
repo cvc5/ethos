@@ -341,6 +341,36 @@ mod tests {
     }
 
     #[test]
+    fn entries_are_found_again_across_each_grow() {
+        let mut table = ProgramCache::new(100_000);
+        let key = |i: u32| -> Vec<Term> { (0..=i % 4).map(|j| Term(i * 7 + j)).collect() };
+        let mut grows = 0;
+        let mut size = table.slots.len();
+        for i in 0..5000u32 {
+            table.insert(ProgramId(i % 3), &key(i), Term(i));
+            if table.slots.len() != size {
+                grows += 1;
+                size = table.slots.len();
+                // after each grow, every entry so far is found, and its
+                // slot keeps its hash's low bits
+                for j in 0..=i {
+                    assert_eq!(table.get(ProgramId(j % 3), &key(j)), Some(Term(j)));
+                }
+                for &(h, index) in &table.slots {
+                    if index != 0 {
+                        let e = &table.entries[(index - 1) as usize];
+                        let k = &table.keys[e.start as usize..(e.start + e.len) as usize];
+                        assert_eq!(h, ProgramCache::hash(e.program, k) as u32);
+                    }
+                }
+            }
+        }
+        assert!(grows >= 8, "{grows}");
+        assert_eq!(table.entries.len(), 5000);
+        assert_eq!(table.get(ProgramId(3), &key(1)), None);
+    }
+
+    #[test]
     fn bounded_optional_cache_and_type_domains() {
         let mut caches = Caches::new(1);
         caches.push_term();
