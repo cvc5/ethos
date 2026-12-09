@@ -375,6 +375,12 @@ ethos_fail_test_opts(reference-define-fun-macro-overload-decl-fail.eo
 ethos_fail_test_opts(reference-define-fun-macro-reset-query-fail.eo
                      "The symbol P has the name of a definition"
                      --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-binder-args-fail.eo
+                     "Expanding the definition of M would capture the variable"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-binder-param-fail.eo
+                     "Expanding the definition of M would capture the variable"
+                     --reference-define-fun=macro)
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound in the scope of a let whose term has it as a free variable")
 ethos_fail_test(let-binder-capture-reference-fail.eo

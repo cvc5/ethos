@@ -223,10 +223,11 @@ class ExprParser
    */
   void ensureNoMacroOverload(const std::string& name, const Expr& e);
   /**
-   * If t is the application of a binder, i.e. ((f vl) body) where f is marked
-   * :binder, return the list vl of the variables it binds in body. This is
-   * also the case if f is marked :let-binder, where vl is the list of its
-   * bindings. Otherwise, return nullptr.
+   * If t is the application of a binder to a term in the scope of its
+   * variables, i.e. ((f vl) b) where f is marked :binder, or more generally
+   * ((...((f vl) b1) ...) b), return the list vl of the variables it binds in
+   * b. This is also the case if f is marked :let-binder, where vl is the list
+   * of its bindings. Otherwise, return nullptr.
    */
   const ExprValue* getBinderList(const ExprValue* t) const;
   /**

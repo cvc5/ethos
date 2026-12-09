@@ -1,0 +1,4 @@
+; A binder whose variable list is a parameter binds the variables of the
+; argument for that parameter.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro-binder-param.smt2")

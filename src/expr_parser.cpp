@@ -1520,20 +1520,22 @@ void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
 
 const ExprValue* ExprParser::getBinderList(const ExprValue* t) const
 {
-  // ((f vl) body)
+  // (f vl b1 ... bn) is curried as (...((f vl) b1) ... bn), where vl is in
+  // scope in each bi, thus each of its applications to some bi is a binder
+  // application.
   if (t->getKind() != Kind::APPLY || t->getNumChildren() != 2)
   {
     return nullptr;
   }
   const ExprValue* op = (*t)[0];
-  if (op->getKind() != Kind::APPLY || op->getNumChildren() != 2)
+  while (op->getKind() == Kind::APPLY && op->getNumChildren() == 2)
   {
-    return nullptr;
-  }
-  Attr a = d_state.getAttributeKind((*op)[0]);
-  if (a == Attr::BINDER || a == Attr::LET_BINDER)
-  {
-    return (*op)[1];
+    Attr a = d_state.getAttributeKind((*op)[0]);
+    if (a == Attr::BINDER || a == Attr::LET_BINDER)
+    {
+      return (*op)[1];
+    }
+    op = (*op)[0];
   }
   return nullptr;
 }
@@ -1613,7 +1615,18 @@ void ExprParser::ensureValidMacroApp(const std::vector<Expr>& args)
     {
       continue;
     }
-    const std::vector<const ExprValue*>& bvs = getFreeVars(Expr(vl));
+    // The variables bound by vl once the arguments are substituted, which
+    // include the variables of the arguments for the parameters in vl.
+    Expr evl(vl);
+    std::vector<const ExprValue*> bvs = getFreeVars(evl);
+    for (const std::pair<const ExprValue*, std::vector<const ExprValue*>>& a :
+         afvs)
+    {
+      if (Expr::hasVariable(evl, {a.first}))
+      {
+        bvs.insert(bvs.end(), a.second.begin(), a.second.end());
+      }
+    }
     Expr b = cur[1];
     for (const std::pair<const ExprValue*, std::vector<const ExprValue*>>& a :
          afvs)
