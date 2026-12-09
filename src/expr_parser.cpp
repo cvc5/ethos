@@ -1489,44 +1489,28 @@ void ExprParser::markReferenceMacro(const Expr& lam, const std::string& name)
 {
   Assert(lam.getKind() == Kind::LAMBDA);
   d_refMacros[lam.getValue()] = std::pair<Expr, std::string>(lam, name);
-  d_refMacroNames.insert(name);
-}
-
-void ExprParser::resetReferenceMacros()
-{
-  // A reset may be ignored, e.g. after the query of a reference file, hence
-  // we only forget the macros whose name is no longer bound to them.
-  d_refMacroNames.clear();
-  for (auto it = d_refMacros.begin(); it != d_refMacros.end();)
-  {
-    if (d_state.getVar(it->second.second).getValue() != it->first)
-    {
-      it = d_refMacros.erase(it);
-      continue;
-    }
-    d_refMacroNames.insert(it->second.second);
-    ++it;
-  }
 }
 
 void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
 {
-  if (d_refMacroNames.empty())
+  if (d_refMacros.empty())
+  {
+    return;
+  }
+  // Since a macro is never overloaded, the name of a macro is bound to it
+  // until it is forgotten, e.g. by a reset.
+  Expr prev = d_state.getVar(name);
+  if (prev.isNull())
   {
     return;
   }
   if (d_refMacros.find(e.getValue()) != d_refMacros.end())
   {
-    // the macro itself is being bound to its name, which must be unused
-    if (!d_state.getVar(name).isNull())
-    {
-      d_lex.parseError("The definition of " + name
-                       + " has the name of another symbol, which is not "
-                         "supported when definitions are expanded.");
-    }
-    return;
+    d_lex.parseError("The definition of " + name
+                     + " has the name of another symbol, which is not "
+                       "supported when definitions are expanded.");
   }
-  if (d_refMacroNames.find(name) != d_refMacroNames.end())
+  if (d_refMacros.find(prev.getValue()) != d_refMacros.end())
   {
     d_lex.parseError("The symbol " + name
                      + " has the name of a definition, which is not supported "
@@ -1534,8 +1518,7 @@ void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
   }
 }
 
-const ExprValue* ExprParser::getBinderList(const ExprValue* t,
-                                          bool inclLetBinder) const
+const ExprValue* ExprParser::getBinderList(const ExprValue* t) const
 {
   // ((f vl) body)
   if (t->getKind() != Kind::APPLY || t->getNumChildren() != 2)
@@ -1548,7 +1531,7 @@ const ExprValue* ExprParser::getBinderList(const ExprValue* t,
     return nullptr;
   }
   Attr a = d_state.getAttributeKind((*op)[0]);
-  if (a == Attr::BINDER || (inclLetBinder && a == Attr::LET_BINDER))
+  if (a == Attr::BINDER || a == Attr::LET_BINDER)
   {
     return (*op)[1];
   }
@@ -1625,7 +1608,7 @@ void ExprParser::ensureValidMacroApp(const std::vector<Expr>& args)
     {
       visit.push_back(cur[i]);
     }
-    const ExprValue* vl = getBinderList(cur.getValue(), true);
+    const ExprValue* vl = getBinderList(cur.getValue());
     if (vl == nullptr)
     {
       continue;
@@ -1635,22 +1618,20 @@ void ExprParser::ensureValidMacroApp(const std::vector<Expr>& args)
     for (const std::pair<const ExprValue*, std::vector<const ExprValue*>>& a :
          afvs)
     {
-      for (const ExprValue* v : a.second)
+      auto v = std::find_first_of(
+          a.second.begin(), a.second.end(), bvs.begin(), bvs.end());
+      if (v == a.second.end() || !Expr::hasVariable(b, {a.first}))
       {
-        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end()
-            || !Expr::hasVariable(b, {a.first}))
-        {
-          continue;
-        }
-        std::stringstream ss;
-        ss << "Expanding the definition of " << itm->second.second
-           << " would capture the variable " << Expr(v)
-           << ", which is free in the argument for its parameter "
-           << Expr(a.first)
-           << " and bound in its body. Since definitions are expanded "
-              "without renaming bound variables, rename the bound variable.";
-        d_lex.parseError(ss.str());
+        continue;
       }
+      std::stringstream ss;
+      ss << "Expanding the definition of " << itm->second.second
+         << " would capture the variable " << Expr(*v)
+         << ", which is free in the argument for its parameter "
+         << Expr(a.first)
+         << " and bound in its body. Since definitions are expanded "
+            "without renaming bound variables, rename the bound variable.";
+      d_lex.parseError(ss.str());
     }
   }
 }

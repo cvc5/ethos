@@ -15,7 +15,6 @@
 #include "attr.h"
 
 #include <unordered_map>
-#include <unordered_set>
 
 namespace ethos {
 
@@ -85,11 +84,6 @@ class ExprParser
    * variable, see ensureValidMacroApp.
    */
   void markReferenceMacro(const Expr& lam, const std::string& name);
-  /**
-   * Called after a reset. Forget the macros marked by markReferenceMacro whose
-   * names are no longer bound to them, since the reset forgot their symbols.
-   */
-  void resetReferenceMacros();
   /**
    * Parse and bind a let list, i.e. ((x1 t1) ... (xn tn)), where x1...xn are
    * symbols to bind to terms t1...tn.
@@ -221,20 +215,20 @@ class ExprParser
    */
   void ensureValidMacroApp(const std::vector<Expr>& args);
   /**
-   * Called when e is bound to name. Report an error if e is a macro marked by
-   * markReferenceMacro and name is already bound, or if name is the name of
-   * such a macro. Otherwise, an application of a symbol of that name may be
+   * Called when e is bound to name. Report an error if name is already bound
+   * and either e or the symbol name is bound to is a macro marked by
+   * markReferenceMacro. Otherwise, an application of a symbol of that name may be
    * resolved to the macro and expanded without the checks of
    * ensureValidMacroApp, which look at the symbol the name is bound to.
    */
   void ensureNoMacroOverload(const std::string& name, const Expr& e);
   /**
    * If t is the application of a binder, i.e. ((f vl) body) where f is marked
-   * :binder, return the list vl of the variables it binds in body. If
-   * inclLetBinder is true, this is also the case if f is marked :let-binder,
-   * where vl is the list of its bindings. Otherwise, return nullptr.
+   * :binder, return the list vl of the variables it binds in body. This is
+   * also the case if f is marked :let-binder, where vl is the list of its
+   * bindings. Otherwise, return nullptr.
    */
-  const ExprValue* getBinderList(const ExprValue* t, bool inclLetBinder) const;
+  const ExprValue* getBinderList(const ExprValue* t) const;
   /**
    * Get the free variables of t, where the variables of binders (functions
    * marked :binder) are bound in their body. Uses d_freeVarCache.
@@ -341,8 +335,6 @@ class ExprParser
   /** The macros marked by markReferenceMacro, and their names */
   std::unordered_map<const ExprValue*, std::pair<Expr, std::string>>
       d_refMacros;
-  /** The names of the macros in d_refMacros */
-  std::unordered_set<std::string> d_refMacroNames;
 };
 
 }  // namespace cvc5

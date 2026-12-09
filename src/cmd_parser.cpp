@@ -745,7 +745,7 @@ bool CmdParser::parseNextCommand()
           Expr vl = d_state.mkExpr(Kind::TUPLE, vars);
           expr = d_state.mkExpr(Kind::LAMBDA, {vl, expr});
           // a define-fun in a reference file is expanded avoiding capture
-          if (tok == Token::DEFINE_FUN)
+          if (d_isReference)
           {
             d_eparser.markReferenceMacro(expr, name);
           }
@@ -965,8 +965,6 @@ bool CmdParser::parseNextCommand()
         d_lex.parseError("Cannot use reset in signature files");
       }
       d_state.reset(d_isReference);
-      // the macros of a reference file are forgotten with their symbols
-      d_eparser.resetReferenceMacros();
     }
     break;
     // (step i F? :rule R :premises (p1 ... pn) :args (t1 ... tm))
