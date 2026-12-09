@@ -93,7 +93,7 @@ int main( int argc, char* argv[] )
       out << "     --no-print-dag: do not dagify the output of terms in error messages and trace messages." << std::endl;
       out << "--no-rule-sym-table: do not use a separate symbol table for proof rules and declared terms." << std::endl;
       out << "      --reference=X: includes the file specified by X as a reference file." << std::endl;
-      out << "--reference-define-fun=X: in reference files, interpret define-fun and define-const as reference assertions, where a define-fun with arguments is (forall (x) (= (f x) t)) if X is quant (the default) or (= f (lambda (x) t)) if X is ho, or, if X is macro, as definitions that are expanded, where an expansion that would capture a variable is an error." << std::endl;
+      out << "--reference-define-fun=X: in reference files, interpret define-fun and define-const as reference assertions, where a define-fun with arguments is (forall (x) (= (f x) t)) if X is quant (the default) or (= f (lambda (x) t)) if X is ho, or, if X is macro, as definitions that are expanded, where an expansion that would capture a variable, or a use other than as the head of an application to one argument per parameter, is an error." << std::endl;
       out << "--require-proof-of-false: require the last proof step at level zero to prove false." << std::endl;
       out << "      --show-config: displays the build information for this binary." << std::endl;
       out << "            --stats: enables detailed statistics." << std::endl;

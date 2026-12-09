@@ -1,0 +1,3 @@
+; A macro is supported only as the head of an application.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro-ho.smt2")

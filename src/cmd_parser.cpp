@@ -628,7 +628,7 @@ bool CmdParser::parseNextCommand()
       // instead macros, whose expansion substitutes the arguments into the body
       // without renaming the variables the body binds. Since this must not
       // capture a variable, an expansion that would is an error, see
-      // ExprParser::ensureNoMacroCapture.
+      // ExprParser::ensureValidMacroApp.
       bool defineAsReferenceAssert =
           tok != Token::DEFINE && d_isReference
           && d_state.getOptions().d_referenceDefineFun

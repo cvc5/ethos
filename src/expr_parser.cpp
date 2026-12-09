@@ -362,7 +362,7 @@ Expr ExprParser::parseExpr()
           d_lex.parseError("Expected an operator for _");
         }
         // Construct the application term specified by tstack.back()
-        ensureNoMacroCapture(sf.d_args);
+        ensureValidMacroApp(sf.d_args);
         ret = d_state.mkExpr(Kind::APPLY, sf.d_args);
         // A variable must have a name and a type. We check this here since
         // code that processes variables assumes they have two children,
@@ -1508,19 +1508,42 @@ const ExprValue* ExprParser::getBinderList(const ExprValue* t,
   return nullptr;
 }
 
-void ExprParser::ensureNoMacroCapture(const std::vector<Expr>& args)
+void ExprParser::ensureValidMacroApp(const std::vector<Expr>& args)
 {
-  if (d_refMacros.empty() || args[0].getKind() != Kind::LAMBDA)
+  if (d_refMacros.empty())
   {
     return;
   }
+  // A macro is only expanded as the head of an application to one argument
+  // per parameter. Elsewhere it would remain a lambda, which may be applied
+  // later, e.g. in the body of a macro it is an argument of, and then be
+  // expanded without the check below. Applications are constructed bottom-up,
+  // so checking the arguments of every application covers every use.
+  for (size_t i = 1, nargs = args.size(); i < nargs; i++)
+  {
+    auto ita = d_refMacros.find(args[i].getValue());
+    if (ita != d_refMacros.end())
+    {
+      d_lex.parseError("The definition of " + ita->second.second
+                       + " is used as an argument, which is not supported "
+                         "when definitions are expanded.");
+    }
+  }
   const ExprValue* hd = args[0].getValue();
   auto itm = d_refMacros.find(hd);
-  const std::vector<ExprValue*>& params = (*hd)[0]->getChildren();
-  // otherwise it is not expanded
-  if (itm == d_refMacros.end() || params.size() != args.size() - 1)
+  if (itm == d_refMacros.end())
   {
     return;
+  }
+  const std::vector<ExprValue*>& params = (*hd)[0]->getChildren();
+  if (params.size() != args.size() - 1)
+  {
+    std::stringstream ss;
+    ss << "The definition of " << itm->second.second << " is applied to "
+       << (args.size() - 1) << " arguments, but has " << params.size()
+       << " parameters. Only applications to one argument per parameter are "
+          "supported when definitions are expanded.";
+    d_lex.parseError(ss.str());
   }
   // The variables free in the argument for each parameter, for the parameters
   // whose argument has any. Only these parameters can lead to a capture.

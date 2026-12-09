@@ -2128,6 +2128,7 @@ Like `let`, this expansion does not rename the variables bound in `t`.
 Hence, it is an error if a variable free in an argument is bound in `t` by a binder in whose scope the corresponding parameter occurs, since the variable would be captured.
 For example, given `(define-fun P ((y Int)) Bool (exists ((x Int)) (distinct x y)))`, the term `(forall ((x Int)) (P x))` is an error, whereas `(forall ((z Int)) (P z))` is the term `(forall ((z Int)) (exists ((x Int)) (distinct x z)))`.
 Applications of a `:let-binder` in `t` are conservatively considered to bind all variables in their list of bindings.
+Furthermore, a function defined this way may only be used as the head of an application to one argument per parameter, e.g. passing `f` as an argument, as in `(set.map f s)`, is an error. This is since `f` would otherwise remain unexpanded, and could be applied in the remainder of the file without the above check.
 The commands of the form `(assert F)` will add `F` to a set of formulas we will refer to as the _reference assertions_.
 The commands of the form `(check-sat-assuming (F1 ... Fn))` will likewise add `F1 ... Fn` to the reference assertions, since these formulas are part of the query that was checked.
 The commands `(reset-assertions)` and `(reset)` discard all reference assertions collected so far.
@@ -2225,7 +2226,7 @@ They do not impact how signature files (*.eo) are parsed:
 - `--reference-define-fun=X`: how `define-fun` and `define-const` in reference files are interpreted, where `X` is one of:
   - `quant` (default): as reference assertions, where a `define-fun` with parameters is the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`.
   - `ho`: as reference assertions, where a `define-fun` with parameters is the higher-order equality `(= f (lambda (x1 ... xn) t))`.
-  - `macro`: as macros that are expanded in the remainder of the file, instead of as reference assertions. An expansion that would capture a variable is an error.
+  - `macro`: as macros that are expanded in the remainder of the file, instead of as reference assertions. An expansion that would capture a variable is an error, as is a use of a defined function other than as the head of an application to one argument per parameter.
 
 Most of the above options can also be set via `set-option` commands within proofs or Eunoia scripts.
 For example, the command `(set-option :normalize-num true)` tells Ethos to normalize numerals always.

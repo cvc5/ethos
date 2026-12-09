@@ -81,7 +81,7 @@ class ExprParser
    * Mark that lam is the macro for name defined by a define-fun in a
    * reference file, see ReferenceDefineFun::MACRO. Unlike other macros,
    * parsing an application of it checks that its expansion captures no
-   * variable, see ensureNoMacroCapture.
+   * variable, see ensureValidMacroApp.
    */
   void markReferenceMacro(const Expr& lam, const std::string& name);
   /**
@@ -201,14 +201,19 @@ class ExprParser
    */
   void ensureNoLetCapture(const std::vector<Expr>& vs);
   /**
-   * If args is the application of a macro marked by markReferenceMacro to the
-   * right number of arguments, report an error if expanding it would capture
-   * a variable. A variable is captured if it is free in an argument and bound
-   * in the body by a binder in whose scope the corresponding parameter
-   * occurs. Applications of :let-binder are conservatively treated as binding
-   * every variable in their list of bindings.
+   * Check the application args, whose head is args[0], for the macros marked
+   * by markReferenceMacro. Report an error if:
+   * - one of its arguments is such a macro, since a macro is supported only
+   *   as the head of an application,
+   * - its head is such a macro and the number of arguments differs from its
+   *   number of parameters, or
+   * - its head is such a macro and expanding it would capture a variable. A
+   *   variable is captured if it is free in an argument and bound in the body
+   *   by a binder in whose scope the corresponding parameter occurs.
+   *   Applications of :let-binder are conservatively treated as binding every
+   *   variable in their list of bindings.
    */
-  void ensureNoMacroCapture(const std::vector<Expr>& args);
+  void ensureValidMacroApp(const std::vector<Expr>& args);
   /**
    * If t is the application of a binder, i.e. ((f vl) body) where f is marked
    * :binder, return the list vl of the variables it binds in body. If

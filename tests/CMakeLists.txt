@@ -359,6 +359,12 @@ ethos_fail_test_opts(reference-define-fun-macro-capture-fail.eo
 ethos_fail_test_opts(reference-define-fun-macro-nested-capture-fail.eo
                      "Expanding the definition of S would capture the variable"
                      --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-ho-fail.eo
+                     "The definition of P is used as an argument"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-partial-fail.eo
+                     "The definition of Q is applied to 1 arguments, but has 2"
+                     --reference-define-fun=macro)
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound in the scope of a let whose term has it as a free variable")
 ethos_fail_test(let-binder-capture-reference-fail.eo
