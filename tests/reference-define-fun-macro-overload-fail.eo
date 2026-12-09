@@ -1,0 +1,3 @@
+; The name of a macro may not be overloaded by a later declaration.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro-overload.smt2")

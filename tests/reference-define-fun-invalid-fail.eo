@@ -1,0 +1,2 @@
+; --reference-define-fun takes quant, ho or macro.
+(include "reference-definitions-signature.eo")

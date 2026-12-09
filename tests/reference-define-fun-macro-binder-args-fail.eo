@@ -1,0 +1,5 @@
+; A binder binds its variables in each of its arguments after its variable
+; list.
+(include "reference-definitions-signature.eo")
+(declare-const C (-> @List Bool Int Bool) :binder @list)
+(reference "reference-define-fun-macro-binder-args.smt2")

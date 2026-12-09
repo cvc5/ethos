@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <iostream>
 #include <set>
+#include <unordered_set>
 
 #include "base/check.h"
 #include "base/output.h"
@@ -162,6 +163,15 @@ public:
   size_t d_nletTerms = 0;
   /** The free variables of the let terms this frame bound */
   std::vector<const ExprValue*> d_letFreeVars;
+  /**
+   * True if this frame parses the indexed identifier (_ f i1 ... in) that is
+   * the head of an application ((_ f i1 ... in) a1 ... am) in a reference
+   * file. When this frame is closed, no term is built for it. Instead, its
+   * arguments f, i1, ..., in are moved to the (empty) frame of the enclosing
+   * application, which then also collects a1 ... am and is built as the
+   * single application (f i1 ... in a1 ... am). See the close paren case.
+   */
+  bool d_flatten = false;
   void pop(State& s)
   {
     // process the scope change
@@ -196,6 +206,8 @@ Expr ExprParser::parseExpr()
       case Token::LPAREN:
       {
         tok = d_lex.nextToken();
+        // True if the term is an application ((_ ...) ...).
+        bool indexedHead = false;
         switch (tok)
         {
           case Token::LET:
@@ -216,6 +228,7 @@ Expr ExprParser::parseExpr()
           {
             // we allow the syntax ((_ to begin a term
             pstack.emplace_back(ParseCtx::NEXT_ARG);
+            indexedHead = true;
             tok = d_lex.nextToken();
             if (tokenStrToSymbol(tok) != "_" && tokenStrToSymbol(tok) != "as")
             {
@@ -259,6 +272,7 @@ Expr ExprParser::parseExpr()
               else
               {
                 pstack.emplace_back(ParseCtx::NEXT_ARG);
+                pstack.back().d_flatten = indexedHead;
               }
               break;
             }
@@ -360,7 +374,24 @@ Expr ExprParser::parseExpr()
         {
           d_lex.parseError("Expected an operator for _");
         }
+        // The indexed identifier (_ f i1 ... in) at the head of an
+        // application ((_ f i1 ... in) a1 ... am) of a reference file denotes
+        // the application (f i1 ... in a1 ... am): its symbol and indices are
+        // the first arguments of the application, which is thus constructed
+        // once with all its arguments, e.g., an overload of f is resolved by
+        // the types of all of them instead of the indices only.
+        if (sf.d_flatten)
+        {
+          std::vector<Expr> args = sf.d_args;
+          popFrame(sf);
+          pstack.pop_back();
+          Assert(!pstack.empty() && pstack.back().d_ctx == ParseCtx::NEXT_ARG
+                 && pstack.back().d_args.empty());
+          pstack.back().d_args = std::move(args);
+          break;
+        }
         // Construct the application term specified by tstack.back()
+        ensureValidMacroApp(sf.d_args);
         ret = d_state.mkExpr(Kind::APPLY, sf.d_args);
         // A variable must have a name and a type. We check this here since
         // code that processes variables assumes they have two children,
@@ -895,6 +926,7 @@ bool ExprParser::parseDatatypesDef(
     // make the datatype, which has the given arity
     Expr t = d_state.mkTypeConstant(dnames[i], arities[i]);
     // bind
+    ensureNoMacroOverload(dnames[i], t);
     if (!d_state.bind(dnames[i], t))
     {
       return false;
@@ -926,6 +958,7 @@ bool ExprParser::parseDatatypesDef(
       for (const std::string& sym : symList)
       {
         Expr t = d_state.mkSymbol(Kind::PARAM, sym, d_state.mkType());
+        ensureNoMacroOverload(sym, t);
         if (!d_state.bind(sym, t))
         {
           return false;
@@ -946,6 +979,7 @@ bool ExprParser::parseDatatypesDef(
       // if the arity is not yet fixed, bind it now
       Expr t = d_state.mkTypeConstant(dnames[i], params.size());
       // bind
+      ensureNoMacroOverload(dnames[i], t);
       if (!d_state.bind(dnames[i], t))
       {
         return false;
@@ -985,6 +1019,7 @@ bool ExprParser::parseDatatypesDef(
     }
     for (std::pair<std::string, Expr>& b : toBind)
     {
+      ensureNoMacroOverload(b.first, b.second);
       if (!d_state.bind(b.first, b.second))
       {
         return false;
@@ -1479,8 +1514,173 @@ void ExprParser::ensureNoLetCapture(const std::vector<Expr>& vs)
   }
 }
 
+void ExprParser::markReferenceMacro(const Expr& lam, const std::string& name)
+{
+  Assert(lam.getKind() == Kind::LAMBDA);
+  d_refMacros[lam.getValue()] = std::pair<Expr, std::string>(lam, name);
+}
+
+void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
+{
+  if (d_refMacros.empty())
+  {
+    return;
+  }
+  // Since a macro is never overloaded, the name of a macro is bound to it
+  // until it is forgotten, e.g. by a reset.
+  Expr prev = d_state.getVar(name);
+  if (prev.isNull())
+  {
+    return;
+  }
+  if (d_refMacros.find(e.getValue()) != d_refMacros.end())
+  {
+    d_lex.parseError("The definition of " + name
+                     + " has the name of another symbol, which is not "
+                       "supported when definitions are expanded.");
+  }
+  if (d_refMacros.find(prev.getValue()) != d_refMacros.end())
+  {
+    d_lex.parseError("The symbol " + name
+                     + " has the name of a definition, which is not supported "
+                       "when definitions are expanded.");
+  }
+}
+
+const ExprValue* ExprParser::getBinderList(const ExprValue* t) const
+{
+  // (f vl b1 ... bn) is curried as (...((f vl) b1) ... bn), where vl is in
+  // scope in each bi, thus each of its applications to some bi is a binder
+  // application.
+  if (t->getKind() != Kind::APPLY || t->getNumChildren() != 2)
+  {
+    return nullptr;
+  }
+  const ExprValue* op = (*t)[0];
+  while (op->getKind() == Kind::APPLY && op->getNumChildren() == 2)
+  {
+    Attr a = d_state.getAttributeKind((*op)[0]);
+    if (a == Attr::BINDER || a == Attr::LET_BINDER)
+    {
+      return (*op)[1];
+    }
+    op = (*op)[0];
+  }
+  return nullptr;
+}
+
+void ExprParser::ensureValidMacroApp(const std::vector<Expr>& args)
+{
+  if (d_refMacros.empty())
+  {
+    return;
+  }
+  // A macro is only expanded as the head of an application to one argument
+  // per parameter. Elsewhere it would remain a lambda, which may be applied
+  // later, e.g. in the body of a macro it is an argument of, and then be
+  // expanded without the check below. Applications are constructed bottom-up,
+  // so checking the arguments of every application covers every use.
+  for (size_t i = 1, nargs = args.size(); i < nargs; i++)
+  {
+    auto ita = d_refMacros.find(args[i].getValue());
+    if (ita != d_refMacros.end())
+    {
+      d_lex.parseError("The definition of " + ita->second.second
+                       + " is used as an argument, which is not supported "
+                         "when definitions are expanded.");
+    }
+  }
+  const ExprValue* hd = args[0].getValue();
+  auto itm = d_refMacros.find(hd);
+  if (itm == d_refMacros.end())
+  {
+    return;
+  }
+  const std::vector<ExprValue*>& params = (*hd)[0]->getChildren();
+  if (params.size() != args.size() - 1)
+  {
+    std::stringstream ss;
+    ss << "The definition of " << itm->second.second << " is applied to "
+       << (args.size() - 1) << " arguments, but has " << params.size()
+       << " parameters. Only applications to one argument per parameter are "
+          "supported when definitions are expanded.";
+    d_lex.parseError(ss.str());
+  }
+  // The variables free in the argument for each parameter, for the parameters
+  // whose argument has any. Only these parameters can lead to a capture.
+  std::vector<std::pair<const ExprValue*, std::vector<const ExprValue*>>> afvs;
+  for (size_t i = 0, nparams = params.size(); i < nparams; i++)
+  {
+    const std::vector<const ExprValue*>& fvs = getFreeVars(args[i + 1]);
+    if (!fvs.empty())
+    {
+      afvs.emplace_back(params[i], fvs);
+    }
+  }
+  if (afvs.empty())
+  {
+    return;
+  }
+  // A binder ((f vl) b) in the body captures the variables of vl that are free
+  // in the argument for a parameter occurring in b. Parameters are never
+  // bound, thus a parameter occurs in b if and only if it is free in b. A
+  // subterm with no parameters cannot lead to a capture.
+  std::unordered_set<const ExprValue*> visited;
+  std::vector<Expr> visit{Expr((*hd)[1])};
+  while (!visit.empty())
+  {
+    Expr cur = visit.back();
+    visit.pop_back();
+    if (cur.isGround() || !visited.insert(cur.getValue()).second)
+    {
+      continue;
+    }
+    for (size_t i = 0, nchildren = cur.getNumChildren(); i < nchildren; i++)
+    {
+      visit.push_back(cur[i]);
+    }
+    const ExprValue* vl = getBinderList(cur.getValue());
+    if (vl == nullptr)
+    {
+      continue;
+    }
+    // The variables bound by vl once the arguments are substituted, which
+    // include the variables of the arguments for the parameters in vl.
+    Expr evl(vl);
+    std::vector<const ExprValue*> bvs = getFreeVars(evl);
+    for (const std::pair<const ExprValue*, std::vector<const ExprValue*>>& a :
+         afvs)
+    {
+      if (Expr::hasVariable(evl, {a.first}))
+      {
+        bvs.insert(bvs.end(), a.second.begin(), a.second.end());
+      }
+    }
+    Expr b = cur[1];
+    for (const std::pair<const ExprValue*, std::vector<const ExprValue*>>& a :
+         afvs)
+    {
+      auto v = std::find_first_of(
+          a.second.begin(), a.second.end(), bvs.begin(), bvs.end());
+      if (v == a.second.end() || !Expr::hasVariable(b, {a.first}))
+      {
+        continue;
+      }
+      std::stringstream ss;
+      ss << "Expanding the definition of " << itm->second.second
+         << " would capture the variable " << Expr(*v)
+         << ", which is free in the argument for its parameter "
+         << Expr(a.first)
+         << " and bound in its body. Since definitions are expanded "
+            "without renaming bound variables, rename the bound variable.";
+      d_lex.parseError(ss.str());
+    }
+  }
+}
+
 void ExprParser::bind(const std::string& name, Expr& e)
 {
+  ensureNoMacroOverload(name, e);
   if (!d_state.bind(name, e))
   {
     std::stringstream ss;

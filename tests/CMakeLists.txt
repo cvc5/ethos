@@ -284,6 +284,8 @@ set_tests_properties(no-parse-signature-fail PROPERTIES TIMEOUT 40)
 
 ethos_test_opts(max-code-point-unicode.eo --max-code-point=0x10FFFF)
 ethos_test_opts(max-code-point-ascii.eo --max-code-point=127)
+ethos_test_opts(reference-define-fun-macro.eo --reference-define-fun=macro)
+ethos_test_opts(reference-define-fun-macro-reset.eo --reference-define-fun=macro)
 
 add_test(
   NAME max-code-point-invalid-fail.eo
@@ -297,6 +299,9 @@ add_test(
     -P ${CMAKE_CURRENT_LIST_DIR}/expect_error.cmake
 )
 set_tests_properties(max-code-point-invalid-fail.eo PROPERTIES TIMEOUT 40)
+ethos_fail_test_opts(reference-define-fun-invalid-fail.eo
+                     "invalid value for --reference-define-fun"
+                     --reference-define-fun=lambda)
 
 foreach(file ${ethos_test_file_list})
   ethos_test(${file})
@@ -349,6 +354,33 @@ ethos_fail_test(define-reference-fail.eo
 ethos_fail_test_opts(let-reference-fail.eo
                      "let is not supported in reference files when the option --no-parse-let is set"
                      --no-parse-let)
+ethos_fail_test_opts(reference-define-fun-macro-capture-fail.eo
+                     "Expanding the definition of P would capture the variable"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-nested-capture-fail.eo
+                     "Expanding the definition of S would capture the variable"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-ho-fail.eo
+                     "The definition of P is used as an argument"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-partial-fail.eo
+                     "The definition of Q is applied to 1 arguments, but has 2"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-overload-fail.eo
+                     "The symbol P has the name of a definition"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-overload-decl-fail.eo
+                     "The definition of P has the name of another symbol"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-reset-query-fail.eo
+                     "The symbol P has the name of a definition"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-binder-args-fail.eo
+                     "Expanding the definition of M would capture the variable"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-binder-param-fail.eo
+                     "Expanding the definition of M would capture the variable"
+                     --reference-define-fun=macro)
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound in the scope of a let whose term has it as a free variable")
 ethos_fail_test(let-binder-capture-reference-fail.eo

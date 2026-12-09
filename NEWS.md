@@ -1,11 +1,11 @@
 This file contains a summary of important user-visible changes.
 
-ethos 0.2.6
+ethos 0.3.0
 ===========
 
 - A signature file (`*.eo`) given on the command line is now read only with the new option `--parse-signature`, and is otherwise an error. This avoids proofs being mistaken for signatures because of their name; proofs should not be named `*.eo`. Files included via `include` or `--include` are unaffected.
 - Adds the option `--max-code-point=X` to set the maximum code point of string characters, up to `0x10FFFF` (the full Unicode range), and the builtin constant `eo::max_code_point` denoting it. The default remains `0x2FFFF`, as in SMT-LIB. This impacts the evaluation of `eo::to_str` and which escape sequences in string literals are valid; when the maximum has 6 hexadecimal digits, escape sequences `\u{d5 d4 d3 d2 d1 d0}` with 6 digits are accepted.
-- A `define-fun` with parameters in a reference file is now by default the reference assertion `(forall (x1 ... xn) (= (f x1 ... xn) t))`. The new option `--reference-define-fun-ho` gives the previous higher-order equality `(= f (lambda (x1 ... xn) t))` instead. The option `--reference-define-fun` is removed.
+- The option `--reference-define-fun` now takes a value `quant`, `ho` or `macro`, which determines how `define-fun` and `define-const` in reference files are interpreted. With `quant`, the new default, a `define-fun` with parameters is the reference assertion `(forall (x1 ... xn) (= (f x1 ... xn) t))`. With `ho`, it is the previous default, the higher-order equality `(= f (lambda (x1 ... xn) t))`. With `macro`, which replaces the previous `--reference-define-fun`, `define-fun` and `define-const` are expanded as macros in the remainder of the reference file, and an expansion now reports an error if an expansion would capture a variable, i.e. if a variable free in an argument is bound in the body of the definition in the scope of the corresponding parameter. Previously, the variable was silently captured. Moreover, a function defined with parameters may only be used as the head of an application to one argument per parameter, e.g. it may not be passed as an argument, and its name may not be overloaded.
 - An operator marked `:right-assoc` or `:left-assoc` applied to one argument is now a partial application, as documented, instead of the argument itself.
 - An `include` after a `reference` no longer disables the checks that assumptions are among the referenced assertions.
 - `(reset)` is no longer permitted in signature (`*.eo`) files. It no longer removes the builtin symbols, and now forgets the included files and the reference, so that both can be given again.
@@ -26,6 +26,12 @@ ethos 0.2.6
 - Fixes a bug in reference checking where `let` captured bound variables. Binding a variable inside a `let` whose term has that variable free is now an error, instead of possibly capturing the variable. Note that `eo::define` in signatures and `define` in proofs are macros and are not affected: substituting them in the scope of a binder captures the variable as before.
 - Fixes a bug where tab, carriage return and newline characters in string literals and quoted symbols were silently dropped, e.g. `"a<TAB>b"` was read as `"ab"`, and bound variables `|a<TAB>b|` and `|ab|` were identified. Following cvc5, these characters are now an error in string literals, where they must be encoded as escape sequences, e.g. `\u{9}` for tab. In quoted symbols, they are now kept.
 - Reference files are now required to contain exactly one `check-sat` or `check-sat-assuming` command. The commands after it are parsed, but do not impact the reference assertions, since they are not part of the query.
+- `eo::gt` on binaries or hexadecimals now evaluates only if both have the same width.
+- The list operators, e.g. `eo::list_concat`, now evaluate only if their arguments are values, i.e. contain no builtin operator or program application that failed to evaluate.
+- Fixes `eo::extract` on binaries whose upper index is equal to the width, which is now cut to the last bit, as for strings.
+- `eo::concat` of binaries whose widths, or strings whose lengths, add up to more than 2^32 - 1, and `eo::extract` of strings longer than 2^32 - 1 characters, are now errors instead of overflowing.
+- Fixes a crash when applying an overloaded operator whose `:right-assoc-nil` terminator depends on its parameters.
+- Fixes memory leaks when terms and literals are deleted.
 
 ethos 0.2.5
 ===========
