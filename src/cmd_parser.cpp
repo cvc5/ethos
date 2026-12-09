@@ -623,11 +623,16 @@ bool CmdParser::parseNextCommand()
       std::vector<Expr> impls;
       std::vector<Expr> opaques;
       std::map<ExprValue*, AttrMap> pattrMap;
-      // In reference files, define-fun and define-const are always reference
-      // assertions. They are never macros, since expanding a macro would
-      // substitute its arguments into its body, which must avoid capturing the
-      // variables the body binds.
-      bool defineAsReferenceAssert = tok != Token::DEFINE && d_isReference;
+      // In reference files, define-fun and define-const are by default
+      // reference assertions. With --reference-define-fun=macro they are
+      // instead macros, whose expansion substitutes the arguments into the body
+      // without renaming the variables the body binds. Since this must not
+      // capture a variable, an expansion that would is an error, see
+      // ExprParser::ensureValidMacroApp.
+      bool defineAsReferenceAssert =
+          tok != Token::DEFINE && d_isReference
+          && d_state.getOptions().d_referenceDefineFun
+                 != ReferenceDefineFun::MACRO;
       std::vector<Expr> vars;
       if (tok != Token::DEFINE_CONST)
       {
@@ -698,7 +703,8 @@ bool CmdParser::parseNextCommand()
               Kind::CONST, name, d_state.mkFunctionType(types, ret));
           // The binder of the assertion, which like = is not builtin, thus we
           // must assume it is defined by the user as a binder.
-          bool isForall = !d_state.getOptions().d_referenceDefineFunHo;
+          bool isForall = d_state.getOptions().d_referenceDefineFun
+                          != ReferenceDefineFun::HO;
           std::string bname = isForall ? "forall" : "lambda";
           Expr binder = d_state.getVar(bname);
           if (binder.isNull()
@@ -738,6 +744,11 @@ bool CmdParser::parseNextCommand()
         {
           Expr vl = d_state.mkExpr(Kind::TUPLE, vars);
           expr = d_state.mkExpr(Kind::LAMBDA, {vl, expr});
+          // a define-fun in a reference file is expanded avoiding capture
+          if (d_isReference)
+          {
+            d_eparser.markReferenceMacro(expr, name);
+          }
         }
         // define additionally takes attributes
         if (tok == Token::DEFINE)
@@ -1161,6 +1172,10 @@ bool CmdParser::parseNextCommand()
           if (str == "true" || str == "false")
           {
             success = d_state.getOptions().setOption(key, str == "true");
+          }
+          else
+          {
+            success = d_state.getOptions().setOptionValue(key, str);
           }
         }
         if (!success)

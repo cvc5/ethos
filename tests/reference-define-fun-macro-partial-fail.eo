@@ -1,0 +1,3 @@
+; A macro is supported only when applied to one argument per parameter.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro-partial.smt2")
