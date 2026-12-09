@@ -26,6 +26,30 @@
 
 namespace ethos {
 
+/**
+ * How a define-fun or define-const in a reference file is interpreted, see
+ * Options::d_referenceDefineFun.
+ */
+enum class ReferenceDefineFun
+{
+  /**
+   * A reference assertion, which for a define-fun with parameters is the
+   * quantified formula (forall (x1 ... xn) (= (f x1 ... xn) t)).
+   */
+  QUANT,
+  /**
+   * A reference assertion, which for a define-fun with parameters is the
+   * higher-order equality (= f (lambda (x1 ... xn) t)).
+   */
+  HO,
+  /**
+   * A macro, which is expanded in the remainder of the file and is not a
+   * reference assertion. An expansion that would capture a variable is an
+   * error.
+   */
+  MACRO
+};
+
 class Options
 {
  public:
@@ -34,6 +58,12 @@ class Options
    * @return true if the option was successfully set.
    */
   bool setOption(const std::string& key, bool val);
+  /**
+   * Set an option whose value is not Boolean, given as a string. This is
+   * currently only reference-define-fun.
+   * @return true if the option was successfully set.
+   */
+  bool setOptionValue(const std::string& key, const std::string& val);
   bool d_printDag;
   /**
    * 'let' is lexed as the SMT-LIB syntax for a dag term specified by a let in
@@ -57,10 +87,12 @@ class Options
   /** Treat numerals as rational literals */
   bool d_normalizeNumeral;
   /**
-   * In reference files, assume a define-fun with arguments as the higher-order
-   * equality (= f (lambda (x) t)) instead of (forall (x) (= (f x) t)).
+   * How define-fun and define-const in reference files are interpreted: as
+   * reference assertions, where a define-fun with parameters is a quantified
+   * formula (quant, the default) or a higher-order equality (ho), or as
+   * macros (macro).
    */
-  bool d_referenceDefineFunHo;
+  ReferenceDefineFun d_referenceDefineFun;
   /**
    * The maximum code point of string characters. This impacts which escape
    * sequences in string literals are valid and the semantics of eo::to_str,

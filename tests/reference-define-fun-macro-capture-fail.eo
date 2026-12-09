@@ -1,0 +1,3 @@
+; Expanding a macro must not capture a variable free in its argument.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro-capture.smt2")

@@ -205,6 +205,16 @@ int main(int argc, char* argv[])
       }
       continue;
     }
+    if (arg.compare(0, 23, "--reference-define-fun=") == 0)
+    {
+      std::string val = arg.substr(23);
+      if (!opts.setOptionValue("reference-define-fun", val))
+      {
+        EO_FATAL() << "Error: invalid value for --reference-define-fun: \""
+                   << val << "\", must be quant, ho or macro";
+      }
+      continue;
+    }
     bool isInclude = (arg.compare(0, 10, "--include=") == 0);
     if (isInclude || arg.compare(0, 12, "--reference=") == 0)
     {

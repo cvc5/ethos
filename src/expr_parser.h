@@ -78,6 +78,13 @@ class ExprParser
   std::vector<Expr> parseAndBindSortedVarList(
       Kind k, std::map<ExprValue*, AttrMap>& amap);
   /**
+   * Mark that lam is the macro for name defined by a define-fun in a
+   * reference file, see ReferenceDefineFun::MACRO. Unlike other macros,
+   * parsing an application of it checks that its expansion captures no
+   * variable, see ensureValidMacroApp.
+   */
+  void markReferenceMacro(const Expr& lam, const std::string& name);
+  /**
    * Parse and bind a let list, i.e. ((x1 t1) ... (xn tn)), where x1...xn are
    * symbols to bind to terms t1...tn.
    */
@@ -194,6 +201,36 @@ class ExprParser
    */
   void ensureNoLetCapture(const std::vector<Expr>& vs);
   /**
+   * Check the application args, whose head is args[0], for the macros marked
+   * by markReferenceMacro. Report an error if:
+   * - one of its arguments is such a macro, since a macro is supported only
+   *   as the head of an application,
+   * - its head is such a macro and the number of arguments differs from its
+   *   number of parameters, or
+   * - its head is such a macro and expanding it would capture a variable. A
+   *   variable is captured if it is free in an argument and bound in the body
+   *   by a binder in whose scope the corresponding parameter occurs.
+   *   Applications of :let-binder are conservatively treated as binding every
+   *   variable in their list of bindings.
+   */
+  void ensureValidMacroApp(const std::vector<Expr>& args);
+  /**
+   * Called when e is bound to name. Report an error if name is already bound
+   * and either e or the symbol name is bound to is a macro marked by
+   * markReferenceMacro. Otherwise, an application of a symbol of that name may be
+   * resolved to the macro and expanded without the checks of
+   * ensureValidMacroApp, which look at the symbol the name is bound to.
+   */
+  void ensureNoMacroOverload(const std::string& name, const Expr& e);
+  /**
+   * If t is the application of a binder to a term in the scope of its
+   * variables, i.e. ((f vl) b) where f is marked :binder, or more generally
+   * ((...((f vl) b1) ...) b), return the list vl of the variables it binds in
+   * b. This is also the case if f is marked :let-binder, where vl is the list
+   * of its bindings. Otherwise, return nullptr.
+   */
+  const ExprValue* getBinderList(const ExprValue* t) const;
+  /**
    * Get the free variables of t, where the variables of binders (functions
    * marked :binder) are bound in their body. Uses d_freeVarCache.
    */
@@ -295,6 +332,10 @@ class ExprParser
       d_freeVarCache;
   /** Keeps the terms of d_freeVarCache alive */
   std::vector<Expr> d_freeVarCacheTerms;
+  //-------------------------- capture of reference macros
+  /** The macros marked by markReferenceMacro, and their names */
+  std::unordered_map<const ExprValue*, std::pair<Expr, std::string>>
+      d_refMacros;
 };
 
 }  // namespace cvc5

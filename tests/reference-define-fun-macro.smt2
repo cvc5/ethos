@@ -1,0 +1,20 @@
+(set-logic ALL)
+(define-fun id ((x Int)) Int x)
+(define-fun choose ((x Int) (p Bool)) Int (ite p x 0))
+; the parameter x is not free in the body, so x is not captured below
+(define-fun shadow ((x Int)) Bool (forall ((x Bool)) x))
+(define-fun P ((y Int)) Bool (forall ((x Int)) (= x y)))
+; x is bound only where the parameter y does not occur
+(define-fun Q ((y Int)) Bool (= (ite (forall ((x Int)) (= x 0)) y 0) y))
+; a macro whose body uses macros
+(define-fun R ((y Int)) Bool (P (id y)))
+(define-fun zero () Int 0)
+(define-const k Int 0)
+(define-const alias Int k)
+(assert (= (id k) zero))
+(assert (= (choose alias true) k))
+(assert (forall ((z Int)) (P z)))
+(assert (forall ((x Int)) (Q x)))
+(assert (forall ((x Int)) (shadow x)))
+(assert (forall ((z Int)) (R z)))
+(check-sat)

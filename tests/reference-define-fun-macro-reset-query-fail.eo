@@ -1,0 +1,3 @@
+; A reset after the query of a reference file does not forget its macros.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro-reset-query-fail.smt2")

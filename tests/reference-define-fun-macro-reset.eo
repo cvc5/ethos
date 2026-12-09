@@ -1,0 +1,4 @@
+; A reset forgets the macros of a reference file, with their names.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro-reset.smt2")
+(assume @a (P true))
