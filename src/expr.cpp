@@ -552,7 +552,7 @@ bool Expr::hasVariable(const Expr& e,
   {
     cur = toVisit.back();
     toVisit.pop_back();
-    if (e.isGround())
+    if (cur.isGround())
     {
       continue;
     }

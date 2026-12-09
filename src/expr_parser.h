@@ -21,27 +21,6 @@ namespace ethos {
 class StackFrame;
 
 /**
- * A cache for ExprParser::getFreeVars, which keeps the terms it has computed
- * the free variables of alive.
- */
-class FreeVarCache
-{
- public:
-  /** The free variables of each term */
-  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>> d_fvs;
-  /** Keeps the terms of d_fvs alive */
-  std::vector<Expr> d_terms;
-  /** Is the cache empty? */
-  bool empty() const { return d_fvs.empty(); }
-  /** Clear the cache */
-  void clear()
-  {
-    d_fvs.clear();
-    d_terms.clear();
-  }
-};
-
-/**
  * The smt2 term parser, which parses terms, sorts, symbol expressions
  * and other miscellaneous expressions from the SMT2 language. It reads
  * from the given lexer.
@@ -239,12 +218,9 @@ class ExprParser
   const ExprValue* getBinderList(const ExprValue* t, bool inclLetBinder) const;
   /**
    * Get the free variables of t, where the variables of binders (functions
-   * marked :binder) are bound in their body. Applications of :let-binder are
-   * conservatively treated as not binding anything. The parameters in t, which
-   * are never bound, are included. Uses and updates the cache c.
+   * marked :binder) are bound in their body. Uses d_freeVarCache.
    */
-  const std::vector<const ExprValue*>& getFreeVars(const ExprValue* t,
-                                                   FreeVarCache& c);
+  const std::vector<const ExprValue*>& getFreeVars(const Expr& t);
   /**
    * Called when t is bound by a let in a reference file. Adds the free
    * variables of t to d_letFreeVarCount and to fvs.
@@ -338,7 +314,10 @@ class ExprParser
    * Cache for getFreeVars, which is cleared when no let is in scope, so that
    * the free variables of nested let terms are computed once.
    */
-  FreeVarCache d_freeVarCache;
+  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>>
+      d_freeVarCache;
+  /** Keeps the terms of d_freeVarCache alive */
+  std::vector<Expr> d_freeVarCacheTerms;
   //-------------------------- capture of reference macros
   /** The macros marked by markReferenceMacro, and their names */
   std::unordered_map<const ExprValue*, std::pair<Expr, std::string>>

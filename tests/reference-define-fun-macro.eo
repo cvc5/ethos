@@ -1,0 +1,14 @@
+; With --reference-define-fun=macro, define-fun and define-const are not
+; reference assertions, and are expanded in the remainder of the reference file.
+(include "reference-definitions-signature.eo")
+(reference "reference-define-fun-macro.smt2")
+(define @x () (eo::var "x" Int))
+(define @z () (eo::var "z" Int))
+(define @xb () (eo::var "x" Bool))
+(assume @id (= 0 0))
+(assume @choose (= (ite true 0 0) 0))
+(assume @P (forall (@list @z) (forall (@list @x) (= @x @z))))
+(assume @Q (forall (@list @x)
+  (= (ite (forall (@list @x) (= @x 0)) @x 0) @x)))
+(assume @shadow (forall (@list @x) (forall (@list @xb) @xb)))
+(assume @R (forall (@list @z) (forall (@list @x) (= @x @z))))

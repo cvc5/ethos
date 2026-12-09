@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <iostream>
 #include <set>
-#include <sstream>
 #include <unordered_set>
 
 #include "base/check.h"
@@ -1361,11 +1360,78 @@ Expr ExprParser::getProofRule(const std::string& name)
   return v;
 }
 
+const std::vector<const ExprValue*>& ExprParser::getFreeVars(const Expr& t)
+{
+  std::vector<const ExprValue*> visit{t.getValue()};
+  do
+  {
+    const ExprValue* cur = visit.back();
+    if (d_freeVarCache.find(cur) != d_freeVarCache.end())
+    {
+      visit.pop_back();
+      continue;
+    }
+    if (cur->getKind() == Kind::VARIABLE)
+    {
+      d_freeVarCacheTerms.emplace_back(cur);
+      d_freeVarCache[cur] = {cur};
+      visit.pop_back();
+      continue;
+    }
+    // compute the free variables of the children first
+    bool childrenDone = true;
+    for (const ExprValue* c : cur->getChildren())
+    {
+      if (d_freeVarCache.find(c) == d_freeVarCache.end())
+      {
+        visit.push_back(c);
+        childrenDone = false;
+      }
+    }
+    if (!childrenDone)
+    {
+      continue;
+    }
+    visit.pop_back();
+    // keep cur alive while it is in the cache
+    d_freeVarCacheTerms.emplace_back(cur);
+    std::set<const ExprValue*> fvs;
+    // A binder application has the form ((f vl) body), where the variables
+    // of vl are bound in body. Applications of :let-binder are conservatively
+    // treated as not binding anything.
+    const ExprValue* op = cur->getNumChildren() == 2 ? (*cur)[0] : nullptr;
+    if (cur->getKind() == Kind::APPLY && op != nullptr
+        && op->getKind() == Kind::APPLY
+        && op->getNumChildren() == 2
+        && d_state.getAttributeKind((*op)[0]) == Attr::BINDER)
+    {
+      const std::vector<const ExprValue*>& bvs = d_freeVarCache[(*op)[1]];
+      for (const ExprValue* v : d_freeVarCache[(*cur)[1]])
+      {
+        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end())
+        {
+          fvs.insert(v);
+        }
+      }
+    }
+    else
+    {
+      for (const ExprValue* c : cur->getChildren())
+      {
+        const std::vector<const ExprValue*>& cfvs = d_freeVarCache[c];
+        fvs.insert(cfvs.begin(), cfvs.end());
+      }
+    }
+    d_freeVarCache[cur].assign(fvs.begin(), fvs.end());
+  } while (!visit.empty());
+  return d_freeVarCache[t.getValue()];
+}
+
 void ExprParser::pushLetFreeVars(const Expr& t,
                                  std::vector<const ExprValue*>& fvs)
 {
   d_letTerms.push_back(t);
-  for (const ExprValue* v : getFreeVars(t.getValue(), d_freeVarCache))
+  for (const ExprValue* v : getFreeVars(t))
   {
     d_letFreeVarCount[v]++;
     fvs.push_back(v);
@@ -1391,6 +1457,7 @@ void ExprParser::popFrame(StackFrame& sf)
   if (d_letTerms.empty() && !d_freeVarCache.empty())
   {
     d_freeVarCache.clear();
+    d_freeVarCacheTerms.clear();
   }
 }
 
@@ -1414,6 +1481,12 @@ void ExprParser::ensureNoLetCapture(const std::vector<Expr>& vs)
   }
 }
 
+void ExprParser::markReferenceMacro(const Expr& lam, const std::string& name)
+{
+  Assert(lam.getKind() == Kind::LAMBDA);
+  d_refMacros[lam.getValue()] = std::pair<Expr, std::string>(lam, name);
+}
+
 const ExprValue* ExprParser::getBinderList(const ExprValue* t,
                                           bool inclLetBinder) const
 {
@@ -1435,87 +1508,13 @@ const ExprValue* ExprParser::getBinderList(const ExprValue* t,
   return nullptr;
 }
 
-const std::vector<const ExprValue*>& ExprParser::getFreeVars(
-    const ExprValue* t, FreeVarCache& c)
-{
-  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>>& fvc =
-      c.d_fvs;
-  std::vector<const ExprValue*> visit{t};
-  do
-  {
-    const ExprValue* cur = visit.back();
-    if (fvc.find(cur) != fvc.end())
-    {
-      visit.pop_back();
-      continue;
-    }
-    // parameters are never bound, thus are free wherever they occur
-    if (cur->getKind() == Kind::VARIABLE || cur->getKind() == Kind::PARAM)
-    {
-      c.d_terms.emplace_back(cur);
-      fvc[cur] = {cur};
-      visit.pop_back();
-      continue;
-    }
-    // compute the free variables of the children first
-    bool childrenDone = true;
-    for (const ExprValue* cc : cur->getChildren())
-    {
-      if (fvc.find(cc) == fvc.end())
-      {
-        visit.push_back(cc);
-        childrenDone = false;
-      }
-    }
-    if (!childrenDone)
-    {
-      continue;
-    }
-    visit.pop_back();
-    // keep cur alive while it is in the cache
-    c.d_terms.emplace_back(cur);
-    std::set<const ExprValue*> fvs;
-    // The variables of vl are bound in the body of ((f vl) body), where f is a
-    // binder. Applications of :let-binder are conservatively treated as not
-    // binding anything.
-    const ExprValue* vl = getBinderList(cur, false);
-    if (vl != nullptr)
-    {
-      const std::vector<const ExprValue*>& bvs = fvc[vl];
-      for (const ExprValue* v : fvc[(*cur)[1]])
-      {
-        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end())
-        {
-          fvs.insert(v);
-        }
-      }
-    }
-    else
-    {
-      for (const ExprValue* cc : cur->getChildren())
-      {
-        const std::vector<const ExprValue*>& cfvs = fvc[cc];
-        fvs.insert(cfvs.begin(), cfvs.end());
-      }
-    }
-    fvc[cur].assign(fvs.begin(), fvs.end());
-  } while (!visit.empty());
-  return fvc[t];
-}
-
-void ExprParser::markReferenceMacro(const Expr& lam, const std::string& name)
-{
-  Assert(lam.getKind() == Kind::LAMBDA);
-  d_refMacros[lam.getValue()] = std::pair<Expr, std::string>(lam, name);
-}
-
 void ExprParser::ensureNoMacroCapture(const std::vector<Expr>& args)
 {
   if (d_refMacros.empty() || args[0].getKind() != Kind::LAMBDA)
   {
     return;
   }
-  ExprValue* hd = args[0].getValue();
+  const ExprValue* hd = args[0].getValue();
   auto itm = d_refMacros.find(hd);
   const std::vector<ExprValue*>& params = (*hd)[0]->getChildren();
   // otherwise it is not expanded
@@ -1523,62 +1522,64 @@ void ExprParser::ensureNoMacroCapture(const std::vector<Expr>& args)
   {
     return;
   }
-  FreeVarCache fvc;
-  // the free variables of the argument for each parameter, if any
-  std::unordered_map<const ExprValue*, const std::vector<const ExprValue*>*>
-      afvs;
+  // The variables free in the argument for each parameter, for the parameters
+  // whose argument has any. Only these parameters can lead to a capture.
+  std::vector<std::pair<const ExprValue*, std::vector<const ExprValue*>>> afvs;
   for (size_t i = 0, nparams = params.size(); i < nparams; i++)
   {
-    const std::vector<const ExprValue*>& fvs =
-        getFreeVars(args[i + 1].getValue(), fvc);
+    const std::vector<const ExprValue*>& fvs = getFreeVars(args[i + 1]);
     if (!fvs.empty())
     {
-      afvs[params[i]] = &fvs;
+      afvs.emplace_back(params[i], fvs);
     }
   }
-  // A binder ((f vl) b) in the body captures the variables of vl that are free
-  // in the argument for a parameter occurring in, i.e. free in, b.
-  std::unordered_set<const ExprValue*> visited;
-  std::vector<const ExprValue*> visit;
-  if (!afvs.empty())
+  if (afvs.empty())
   {
-    visit.push_back((*hd)[1]);
+    return;
   }
+  // A binder ((f vl) b) in the body captures the variables of vl that are free
+  // in the argument for a parameter occurring in b. Parameters are never
+  // bound, thus a parameter occurs in b if and only if it is free in b. A
+  // subterm with no parameters cannot lead to a capture.
+  std::unordered_set<const ExprValue*> visited;
+  std::vector<Expr> visit{Expr((*hd)[1])};
   while (!visit.empty())
   {
-    const ExprValue* cur = visit.back();
+    Expr cur = visit.back();
     visit.pop_back();
-    if (!visited.insert(cur).second)
+    if (cur.isGround() || !visited.insert(cur.getValue()).second)
     {
       continue;
     }
-    const std::vector<ExprValue*>& cs = cur->getChildren();
-    visit.insert(visit.end(), cs.begin(), cs.end());
-    const ExprValue* vl = getBinderList(cur, true);
+    for (size_t i = 0, nchildren = cur.getNumChildren(); i < nchildren; i++)
+    {
+      visit.push_back(cur[i]);
+    }
+    const ExprValue* vl = getBinderList(cur.getValue(), true);
     if (vl == nullptr)
     {
       continue;
     }
-    const std::vector<const ExprValue*>& bvs = getFreeVars(vl, fvc);
-    for (const ExprValue* p : getFreeVars((*cur)[1], fvc))
+    const std::vector<const ExprValue*>& bvs = getFreeVars(Expr(vl));
+    Expr b = cur[1];
+    for (const std::pair<const ExprValue*, std::vector<const ExprValue*>>& a :
+         afvs)
     {
-      auto it = afvs.find(p);
-      if (it == afvs.end())
+      for (const ExprValue* v : a.second)
       {
-        continue;
-      }
-      for (const ExprValue* v : *it->second)
-      {
-        if (std::find(bvs.begin(), bvs.end(), v) != bvs.end())
+        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end()
+            || !Expr::hasVariable(b, {a.first}))
         {
-          std::stringstream ss;
-          ss << "Expanding the definition of " << itm->second.second
-             << " would capture the variable " << Expr(v)
-             << ", which is free in the argument for its parameter " << Expr(p)
-             << " and bound in its body. Since definitions are expanded "
-                "without renaming bound variables, rename the bound variable.";
-          d_lex.parseError(ss.str());
+          continue;
         }
+        std::stringstream ss;
+        ss << "Expanding the definition of " << itm->second.second
+           << " would capture the variable " << Expr(v)
+           << ", which is free in the argument for its parameter "
+           << Expr(a.first)
+           << " and bound in its body. Since definitions are expanded "
+              "without renaming bound variables, rename the bound variable.";
+        d_lex.parseError(ss.str());
       }
     }
   }

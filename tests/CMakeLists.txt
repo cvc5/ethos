@@ -298,6 +298,9 @@ add_test(
     -P ${CMAKE_CURRENT_LIST_DIR}/expect_error.cmake
 )
 set_tests_properties(max-code-point-invalid-fail.eo PROPERTIES TIMEOUT 40)
+ethos_fail_test_opts(reference-define-fun-invalid-fail.eo
+                     "invalid value for --reference-define-fun"
+                     --reference-define-fun=lambda)
 
 foreach(file ${ethos_test_file_list})
   ethos_test(${file})
