@@ -162,6 +162,15 @@ public:
   size_t d_nletTerms = 0;
   /** The free variables of the let terms this frame bound */
   std::vector<const ExprValue*> d_letFreeVars;
+  /**
+   * True if this frame parses the indexed identifier (_ f i1 ... in) that is
+   * the head of an application ((_ f i1 ... in) a1 ... am) in a reference
+   * file. When this frame is closed, no term is built for it. Instead, its
+   * arguments f, i1, ..., in are moved to the (empty) frame of the enclosing
+   * application, which then also collects a1 ... am and is built as the
+   * single application (f i1 ... in a1 ... am). See the close paren case.
+   */
+  bool d_flatten = false;
   void pop(State& s)
   {
     // process the scope change
@@ -196,6 +205,8 @@ Expr ExprParser::parseExpr()
       case Token::LPAREN:
       {
         tok = d_lex.nextToken();
+        // True if the term is an application ((_ ...) ...).
+        bool indexedHead = false;
         switch (tok)
         {
           case Token::LET:
@@ -216,6 +227,7 @@ Expr ExprParser::parseExpr()
           {
             // we allow the syntax ((_ to begin a term
             pstack.emplace_back(ParseCtx::NEXT_ARG);
+            indexedHead = true;
             tok = d_lex.nextToken();
             if (tokenStrToSymbol(tok) != "_" && tokenStrToSymbol(tok) != "as")
             {
@@ -259,6 +271,7 @@ Expr ExprParser::parseExpr()
               else
               {
                 pstack.emplace_back(ParseCtx::NEXT_ARG);
+                pstack.back().d_flatten = indexedHead;
               }
               break;
             }
@@ -359,6 +372,22 @@ Expr ExprParser::parseExpr()
             || (sf.d_args.size() == 1 && sf.d_args[0] == d_state.getVar("_")))
         {
           d_lex.parseError("Expected an operator for _");
+        }
+        // The indexed identifier (_ f i1 ... in) at the head of an
+        // application ((_ f i1 ... in) a1 ... am) of a reference file denotes
+        // the application (f i1 ... in a1 ... am): its symbol and indices are
+        // the first arguments of the application, which is thus constructed
+        // once with all its arguments, e.g., an overload of f is resolved by
+        // the types of all of them instead of the indices only.
+        if (sf.d_flatten)
+        {
+          std::vector<Expr> args = sf.d_args;
+          popFrame(sf);
+          pstack.pop_back();
+          Assert(!pstack.empty() && pstack.back().d_ctx == ParseCtx::NEXT_ARG
+                 && pstack.back().d_args.empty());
+          pstack.back().d_args = std::move(args);
+          break;
         }
         // Construct the application term specified by tstack.back()
         ret = d_state.mkExpr(Kind::APPLY, sf.d_args);
