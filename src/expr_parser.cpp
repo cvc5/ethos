@@ -897,6 +897,7 @@ bool ExprParser::parseDatatypesDef(
     // make the datatype, which has the given arity
     Expr t = d_state.mkTypeConstant(dnames[i], arities[i]);
     // bind
+    ensureNoMacroOverload(dnames[i], t);
     if (!d_state.bind(dnames[i], t))
     {
       return false;
@@ -928,6 +929,7 @@ bool ExprParser::parseDatatypesDef(
       for (const std::string& sym : symList)
       {
         Expr t = d_state.mkSymbol(Kind::PARAM, sym, d_state.mkType());
+        ensureNoMacroOverload(sym, t);
         if (!d_state.bind(sym, t))
         {
           return false;
@@ -948,6 +950,7 @@ bool ExprParser::parseDatatypesDef(
       // if the arity is not yet fixed, bind it now
       Expr t = d_state.mkTypeConstant(dnames[i], params.size());
       // bind
+      ensureNoMacroOverload(dnames[i], t);
       if (!d_state.bind(dnames[i], t))
       {
         return false;
@@ -987,6 +990,7 @@ bool ExprParser::parseDatatypesDef(
     }
     for (std::pair<std::string, Expr>& b : toBind)
     {
+      ensureNoMacroOverload(b.first, b.second);
       if (!d_state.bind(b.first, b.second))
       {
         return false;
@@ -1485,6 +1489,32 @@ void ExprParser::markReferenceMacro(const Expr& lam, const std::string& name)
 {
   Assert(lam.getKind() == Kind::LAMBDA);
   d_refMacros[lam.getValue()] = std::pair<Expr, std::string>(lam, name);
+  d_refMacroNames.insert(name);
+}
+
+void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
+{
+  if (d_refMacroNames.empty())
+  {
+    return;
+  }
+  if (d_refMacros.find(e.getValue()) != d_refMacros.end())
+  {
+    // the macro itself is being bound to its name, which must be unused
+    if (!d_state.getVar(name).isNull())
+    {
+      d_lex.parseError("The definition of " + name
+                       + " has the name of another symbol, which is not "
+                         "supported when definitions are expanded.");
+    }
+    return;
+  }
+  if (d_refMacroNames.find(name) != d_refMacroNames.end())
+  {
+    d_lex.parseError("The symbol " + name
+                     + " has the name of a definition, which is not supported "
+                       "when definitions are expanded.");
+  }
 }
 
 const ExprValue* ExprParser::getBinderList(const ExprValue* t,
@@ -1610,6 +1640,7 @@ void ExprParser::ensureValidMacroApp(const std::vector<Expr>& args)
 
 void ExprParser::bind(const std::string& name, Expr& e)
 {
+  ensureNoMacroOverload(name, e);
   if (!d_state.bind(name, e))
   {
     std::stringstream ss;

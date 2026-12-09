@@ -2117,18 +2117,19 @@ When Ethos encounters a command of the form `(reference <string>)`, the checker 
 
 In particular, when the command `(reference "file.smt2")` is read, Ethos will parse `file.smt2`.
 The declaration commands in this file will be treated as normal, that is, they will populate the symbol table of Ethos as they normally would if they were to appear in an `*.eo` input.
-The commands `define-fun` and `define-const` in reference files are interpreted as reference assertions that define the symbol.
+Unless the option `reference-define-fun` is set to `macro` (see below), the commands `define-fun` and `define-const` in reference files are interpreted as reference assertions that define the symbol.
 A definition without parameters, i.e. `(define-fun c () T t)` or `(define-const c T t)`, is the reference assertion `(= c t)`.
 A definition with parameters `(define-fun f ((x1 T1) ... (xn Tn)) T t)` is by default the quantified formula `(forall (x1 ... xn) (= (f x1 ... xn) t))`, and is instead the higher-order equality `(= f (lambda (x1 ... xn) t))` if the option `reference-define-fun` is set to `ho`.
 Here, `x1 ... xn` are bound (object-level) variables, i.e. `(eo::var "x1" T1) ... (eo::var "xn" Tn)`, and the body `t` is as written.
 This requires the signature to define `=` and, for definitions with parameters, `forall` (respectively `lambda`) as a binder.
-Note that defined symbols are not expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `(f a)`.
+Note that, unless the option `reference-define-fun` is set to `macro`, defined symbols are not expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `(f a)`.
 If the option `reference-define-fun` is set to `macro`, `define-fun` and `define-const` in reference files are instead macros, which are not reference assertions, and which are expanded in the remainder of the reference file, e.g. `(assert (f a))` is the reference assertion `t` where `x1` is replaced by `a`.
 Like `let`, this expansion does not rename the variables bound in `t`.
 Hence, it is an error if a variable free in an argument is bound in `t` by a binder in whose scope the corresponding parameter occurs, since the variable would be captured.
 For example, given `(define-fun P ((y Int)) Bool (exists ((x Int)) (distinct x y)))`, the term `(forall ((x Int)) (P x))` is an error, whereas `(forall ((z Int)) (P z))` is the term `(forall ((z Int)) (exists ((x Int)) (distinct x z)))`.
-Applications of a `:let-binder` in `t` are conservatively considered to bind all variables in their list of bindings.
+This check is conservative: applications of a `:let-binder` in `t` are considered to bind all variables in their list of bindings, and the variables bound by applications of a `:let-binder` in an argument are considered to be free in it.
 Furthermore, a function defined this way may only be used as the head of an application to one argument per parameter, e.g. passing `f` as an argument, as in `(set.map f s)`, is an error. This is since `f` would otherwise remain unexpanded, and could be applied in the remainder of the file without the above check.
+For the same reason, the name of a function defined this way may not be the name of another symbol, e.g. one declared before or after it, or a variable bound in its scope.
 The commands of the form `(assert F)` will add `F` to a set of formulas we will refer to as the _reference assertions_.
 The commands of the form `(check-sat-assuming (F1 ... Fn))` will likewise add `F1 ... Fn` to the reference assertions, since these formulas are part of the query that was checked.
 The commands `(reset-assertions)` and `(reset)` discard all reference assertions collected so far.
