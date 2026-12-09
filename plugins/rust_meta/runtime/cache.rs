@@ -104,8 +104,10 @@ impl ProgramCache {
     #[inline(always)]
     fn find(&self, program: ProgramId, args: &[Term], hash: u64) -> usize {
         let mask = self.slots.len() - 1;
+        // (the probe starts from the hash's low 32 bits, which the slots
+        // keep, so that `grow` places an entry without hashing its key)
         let h = hash as u32;
-        let mut slot = (hash as usize) & mask;
+        let mut slot = (h as usize) & mask;
         loop {
             let (sh, index) = self.slots[slot];
             if index == 0
@@ -144,10 +146,7 @@ impl ProgramCache {
         while i < self.slots.len() {
             let (h, index) = self.slots[i];
             if index != 0 {
-                let entry = &self.entries[(index - 1) as usize];
-                let start = entry.start as usize;
-                let hash = Self::hash(entry.program, &self.keys[start..start + entry.len as usize]);
-                let mut slot = (hash as usize) & (size - 1);
+                let mut slot = (h as usize) & (size - 1);
                 while slots[slot].1 != 0 {
                     slot = (slot + 1) & (size - 1);
                 }

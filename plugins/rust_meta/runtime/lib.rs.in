@@ -702,8 +702,15 @@ impl Store {
         match d {
             TermData::Stuck => matches!(e, Embedding::Stuck),
             TermData::Apply(..) => matches!(e, Embedding::Apply),
-            // (`destruct_literal` answers `None` for these two)
-            TermData::Literal(_) => !matches!(e, Embedding::Data | Embedding::Var),
+            // (`destruct_literal` answers `None` for the other embeddings)
+            TermData::Literal(_) => matches!(
+                e,
+                Embedding::Boolean
+                    | Embedding::Numeral
+                    | Embedding::Rational
+                    | Embedding::Str
+                    | Embedding::Binary
+            ),
             TermData::Node(x, _) => x.code() == c.code(),
             _ => false,
         }
@@ -714,6 +721,14 @@ impl Store {
     /// code tests it before it calls a case whose patterns begin so (see
     /// `destruct`). True for an invalid handle, so that its error stays the
     /// case's.
+    ///
+    /// The guarded case is not quite the same as the case alone: where the
+    /// head is not `c`, the guard answers `Ok(None)` without the case's
+    /// `constant(c)`, which interns `c` if it is new and so can fail on the
+    /// term limit (or, for a `c` with fields, with `InvalidConstructor`).
+    /// The case would not match there either, so a run that the case
+    /// alone would stop with that error goes on to the next case instead.
+    /// The result of every run that ends without such an error is the same.
     #[inline(always)]
     pub(crate) fn head_is(&self, t: Term, depth: u32, c: Constructor) -> bool {
         let mut t = t;

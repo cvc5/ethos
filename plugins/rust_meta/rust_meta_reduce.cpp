@@ -1928,7 +1928,10 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
   // node without fields) at the head of `depth` applications. (A wrapper
   // rather than an `if` around the call where the cases are tried: in the
   // Lean that Aeneas writes the rest of a function is nested in both
-  // branches of each `if`.)
+  // branches of each `if`.) The guard skips a case only where it cannot
+  // match, but before the case's own work: a `head_is` guard that fails
+  // answers `None` without interning the constant, which the case alone
+  // would do first and which could fail on the term limit (see `head_is`).
   std::vector<std::string> guards;
   for (size_t c = 0; c < ncases; ++c)
   {
@@ -1962,8 +1965,11 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
         }
       }
       else if (t.getNumChildren() == 0 && !isLiteral(k) && k != Kind::PARAM
-               && k != Kind::PROGRAM_CONST && k != Kind::EVAL_MAX_CODE_POINT)
+               && k != Kind::PROGRAM_CONST && k != Kind::EVAL_MAX_CODE_POINT
+               && k != Kind::VARIABLE)
       {
+        // (not a variable: its name is not that of a constructor, even
+        // where it is spelled the same)
         // a constant, which the case builds with `constant` (see
         // `exprOf`) and compares with the term's head
         n = k == Kind::TYPE        ? "$emb_Type"
@@ -1987,6 +1993,9 @@ std::string RustMetaReduce::emitProgram(const std::string& name,
     }
     if (!test.empty())
     {
+      // `finalize` takes a line that is exactly `#[inline(always)]` for the
+      // start of the function after it: this is the only place that writes
+      // one, and it must stay the line just before the `fn`.
       out << "#[inline(always)]\nfn " << name << "(s: &mut Store" << params
           << ") -> CheckResult<Option<" << result << ">> {\nif " << test
           << " { case_" << c << "_" << id << "(s" << args
