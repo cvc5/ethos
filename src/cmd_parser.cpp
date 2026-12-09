@@ -628,7 +628,7 @@ bool CmdParser::parseNextCommand()
       // instead macros, whose expansion substitutes the arguments into the body
       // without renaming the variables the body binds. Since this must not
       // capture a variable, an expansion that would is an error, see
-      // State::checkMacroCapture.
+      // ExprParser::ensureNoMacroCapture.
       bool defineAsReferenceAssert =
           tok != Token::DEFINE && d_isReference
           && d_state.getOptions().d_referenceDefineFun
@@ -747,7 +747,7 @@ bool CmdParser::parseNextCommand()
           // a define-fun in a reference file is expanded avoiding capture
           if (tok == Token::DEFINE_FUN)
           {
-            d_state.markReferenceMacro(expr, name);
+            d_eparser.markReferenceMacro(expr, name);
           }
         }
         // define additionally takes attributes

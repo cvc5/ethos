@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <iostream>
 #include <set>
+#include <sstream>
+#include <unordered_set>
 
 #include "base/check.h"
 #include "base/output.h"
@@ -361,8 +363,8 @@ Expr ExprParser::parseExpr()
           d_lex.parseError("Expected an operator for _");
         }
         // Construct the application term specified by tstack.back()
+        ensureNoMacroCapture(sf.d_args);
         ret = d_state.mkExpr(Kind::APPLY, sf.d_args);
-        ensureNoMacroCapture();
         // A variable must have a name and a type. We check this here since
         // code that processes variables assumes they have two children,
         // whereas malformed applications of other builtin operators are
@@ -617,8 +619,6 @@ Expr ExprParser::parseExpr()
     }
     // otherwise ret will be returned
   } while (!pstack.empty());
-  // in case a macro was expanded other than when constructing an application
-  ensureNoMacroCapture();
   return ret;
 }
 
@@ -1365,7 +1365,7 @@ void ExprParser::pushLetFreeVars(const Expr& t,
                                  std::vector<const ExprValue*>& fvs)
 {
   d_letTerms.push_back(t);
-  for (const ExprValue* v : d_state.getFreeVars(t.getValue(), d_freeVarCache))
+  for (const ExprValue* v : getFreeVars(t.getValue(), d_freeVarCache))
   {
     d_letFreeVarCount[v]++;
     fvs.push_back(v);
@@ -1414,12 +1414,173 @@ void ExprParser::ensureNoLetCapture(const std::vector<Expr>& vs)
   }
 }
 
-void ExprParser::ensureNoMacroCapture()
+const ExprValue* ExprParser::getBinderList(const ExprValue* t,
+                                          bool inclLetBinder) const
 {
-  std::string msg = d_state.takeMacroCaptureError();
-  if (!msg.empty())
+  // ((f vl) body)
+  if (t->getKind() != Kind::APPLY || t->getNumChildren() != 2)
   {
-    d_lex.parseError(msg);
+    return nullptr;
+  }
+  const ExprValue* op = (*t)[0];
+  if (op->getKind() != Kind::APPLY || op->getNumChildren() != 2)
+  {
+    return nullptr;
+  }
+  Attr a = d_state.getAttributeKind((*op)[0]);
+  if (a == Attr::BINDER || (inclLetBinder && a == Attr::LET_BINDER))
+  {
+    return (*op)[1];
+  }
+  return nullptr;
+}
+
+const std::vector<const ExprValue*>& ExprParser::getFreeVars(
+    const ExprValue* t, FreeVarCache& c)
+{
+  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>>& fvc =
+      c.d_fvs;
+  std::vector<const ExprValue*> visit{t};
+  do
+  {
+    const ExprValue* cur = visit.back();
+    if (fvc.find(cur) != fvc.end())
+    {
+      visit.pop_back();
+      continue;
+    }
+    // parameters are never bound, thus are free wherever they occur
+    if (cur->getKind() == Kind::VARIABLE || cur->getKind() == Kind::PARAM)
+    {
+      c.d_terms.emplace_back(cur);
+      fvc[cur] = {cur};
+      visit.pop_back();
+      continue;
+    }
+    // compute the free variables of the children first
+    bool childrenDone = true;
+    for (const ExprValue* cc : cur->getChildren())
+    {
+      if (fvc.find(cc) == fvc.end())
+      {
+        visit.push_back(cc);
+        childrenDone = false;
+      }
+    }
+    if (!childrenDone)
+    {
+      continue;
+    }
+    visit.pop_back();
+    // keep cur alive while it is in the cache
+    c.d_terms.emplace_back(cur);
+    std::set<const ExprValue*> fvs;
+    // The variables of vl are bound in the body of ((f vl) body), where f is a
+    // binder. Applications of :let-binder are conservatively treated as not
+    // binding anything.
+    const ExprValue* vl = getBinderList(cur, false);
+    if (vl != nullptr)
+    {
+      const std::vector<const ExprValue*>& bvs = fvc[vl];
+      for (const ExprValue* v : fvc[(*cur)[1]])
+      {
+        if (std::find(bvs.begin(), bvs.end(), v) == bvs.end())
+        {
+          fvs.insert(v);
+        }
+      }
+    }
+    else
+    {
+      for (const ExprValue* cc : cur->getChildren())
+      {
+        const std::vector<const ExprValue*>& cfvs = fvc[cc];
+        fvs.insert(cfvs.begin(), cfvs.end());
+      }
+    }
+    fvc[cur].assign(fvs.begin(), fvs.end());
+  } while (!visit.empty());
+  return fvc[t];
+}
+
+void ExprParser::markReferenceMacro(const Expr& lam, const std::string& name)
+{
+  Assert(lam.getKind() == Kind::LAMBDA);
+  d_refMacros[lam.getValue()] = std::pair<Expr, std::string>(lam, name);
+}
+
+void ExprParser::ensureNoMacroCapture(const std::vector<Expr>& args)
+{
+  if (d_refMacros.empty() || args[0].getKind() != Kind::LAMBDA)
+  {
+    return;
+  }
+  ExprValue* hd = args[0].getValue();
+  auto itm = d_refMacros.find(hd);
+  const std::vector<ExprValue*>& params = (*hd)[0]->getChildren();
+  // otherwise it is not expanded
+  if (itm == d_refMacros.end() || params.size() != args.size() - 1)
+  {
+    return;
+  }
+  FreeVarCache fvc;
+  // the free variables of the argument for each parameter, if any
+  std::unordered_map<const ExprValue*, const std::vector<const ExprValue*>*>
+      afvs;
+  for (size_t i = 0, nparams = params.size(); i < nparams; i++)
+  {
+    const std::vector<const ExprValue*>& fvs =
+        getFreeVars(args[i + 1].getValue(), fvc);
+    if (!fvs.empty())
+    {
+      afvs[params[i]] = &fvs;
+    }
+  }
+  // A binder ((f vl) b) in the body captures the variables of vl that are free
+  // in the argument for a parameter occurring in, i.e. free in, b.
+  std::unordered_set<const ExprValue*> visited;
+  std::vector<const ExprValue*> visit;
+  if (!afvs.empty())
+  {
+    visit.push_back((*hd)[1]);
+  }
+  while (!visit.empty())
+  {
+    const ExprValue* cur = visit.back();
+    visit.pop_back();
+    if (!visited.insert(cur).second)
+    {
+      continue;
+    }
+    const std::vector<ExprValue*>& cs = cur->getChildren();
+    visit.insert(visit.end(), cs.begin(), cs.end());
+    const ExprValue* vl = getBinderList(cur, true);
+    if (vl == nullptr)
+    {
+      continue;
+    }
+    const std::vector<const ExprValue*>& bvs = getFreeVars(vl, fvc);
+    for (const ExprValue* p : getFreeVars((*cur)[1], fvc))
+    {
+      auto it = afvs.find(p);
+      if (it == afvs.end())
+      {
+        continue;
+      }
+      for (const ExprValue* v : *it->second)
+      {
+        if (std::find(bvs.begin(), bvs.end(), v) != bvs.end())
+        {
+          std::stringstream ss;
+          ss << "Expanding the definition of " << itm->second.second
+             << " would capture the variable " << Expr(v)
+             << ", which is free in the argument for its parameter " << Expr(p)
+             << " and bound in its body. Since definitions are expanded "
+                "without renaming bound variables, rename the bound variable.";
+          d_lex.parseError(ss.str());
+        }
+      }
+    }
   }
 }
 

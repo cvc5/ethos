@@ -21,6 +21,27 @@ namespace ethos {
 class StackFrame;
 
 /**
+ * A cache for ExprParser::getFreeVars, which keeps the terms it has computed
+ * the free variables of alive.
+ */
+class FreeVarCache
+{
+ public:
+  /** The free variables of each term */
+  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>> d_fvs;
+  /** Keeps the terms of d_fvs alive */
+  std::vector<Expr> d_terms;
+  /** Is the cache empty? */
+  bool empty() const { return d_fvs.empty(); }
+  /** Clear the cache */
+  void clear()
+  {
+    d_fvs.clear();
+    d_terms.clear();
+  }
+};
+
+/**
  * The smt2 term parser, which parses terms, sorts, symbol expressions
  * and other miscellaneous expressions from the SMT2 language. It reads
  * from the given lexer.
@@ -77,6 +98,13 @@ class ExprParser
    */
   std::vector<Expr> parseAndBindSortedVarList(
       Kind k, std::map<ExprValue*, AttrMap>& amap);
+  /**
+   * Mark that lam is the macro for name defined by a define-fun in a
+   * reference file, see ReferenceDefineFun::MACRO. Unlike other macros,
+   * parsing an application of it checks that its expansion captures no
+   * variable, see ensureNoMacroCapture.
+   */
+  void markReferenceMacro(const Expr& lam, const std::string& name);
   /**
    * Parse and bind a let list, i.e. ((x1 t1) ... (xn tn)), where x1...xn are
    * symbols to bind to terms t1...tn.
@@ -194,10 +222,29 @@ class ExprParser
    */
   void ensureNoLetCapture(const std::vector<Expr>& vs);
   /**
-   * Report an error if expanding a define-fun in a reference file captured a
-   * variable, see State::checkMacroCapture.
+   * If args is the application of a macro marked by markReferenceMacro to the
+   * right number of arguments, report an error if expanding it would capture
+   * a variable. A variable is captured if it is free in an argument and bound
+   * in the body by a binder in whose scope the corresponding parameter
+   * occurs. Applications of :let-binder are conservatively treated as binding
+   * every variable in their list of bindings.
    */
-  void ensureNoMacroCapture();
+  void ensureNoMacroCapture(const std::vector<Expr>& args);
+  /**
+   * If t is the application of a binder, i.e. ((f vl) body) where f is marked
+   * :binder, return the list vl of the variables it binds in body. If
+   * inclLetBinder is true, this is also the case if f is marked :let-binder,
+   * where vl is the list of its bindings. Otherwise, return nullptr.
+   */
+  const ExprValue* getBinderList(const ExprValue* t, bool inclLetBinder) const;
+  /**
+   * Get the free variables of t, where the variables of binders (functions
+   * marked :binder) are bound in their body. Applications of :let-binder are
+   * conservatively treated as not binding anything. The parameters in t, which
+   * are never bound, are included. Uses and updates the cache c.
+   */
+  const std::vector<const ExprValue*>& getFreeVars(const ExprValue* t,
+                                                   FreeVarCache& c);
   /**
    * Called when t is bound by a let in a reference file. Adds the free
    * variables of t to d_letFreeVarCount and to fvs.
@@ -288,10 +335,14 @@ class ExprParser
   /** The number of terms in d_letTerms that each variable is free in */
   std::unordered_map<const ExprValue*, size_t> d_letFreeVarCount;
   /**
-   * Cache for State::getFreeVars, which is cleared when no let is in scope,
-   * so that the free variables of nested let terms are computed once.
+   * Cache for getFreeVars, which is cleared when no let is in scope, so that
+   * the free variables of nested let terms are computed once.
    */
   FreeVarCache d_freeVarCache;
+  //-------------------------- capture of reference macros
+  /** The macros marked by markReferenceMacro, and their names */
+  std::unordered_map<const ExprValue*, std::pair<Expr, std::string>>
+      d_refMacros;
 };
 
 }  // namespace cvc5

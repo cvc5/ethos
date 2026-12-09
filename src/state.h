@@ -27,27 +27,6 @@
 namespace ethos {
 
 /**
- * A cache for State::getFreeVars, which keeps the terms it has computed the
- * free variables of alive.
- */
-class FreeVarCache
-{
- public:
-  /** The free variables of each term */
-  std::unordered_map<const ExprValue*, std::vector<const ExprValue*>> d_fvs;
-  /** Keeps the terms of d_fvs alive */
-  std::vector<Expr> d_terms;
-  /** Is the cache empty? */
-  bool empty() const { return d_fvs.empty(); }
-  /** Clear the cache */
-  void clear()
-  {
-    d_fvs.clear();
-    d_terms.clear();
-  }
-};
-
-/**
  * How a define-fun or define-const in a reference file is interpreted, see
  * Options::d_referenceDefineFun.
  */
@@ -312,34 +291,6 @@ class State
    * term impacts how the symbol v is parsed on interpreted.
    */
   Expr getAttributeTerm(const ExprValue* v) const;
-  /**
-   * If t is the application of a binder, i.e. ((f vl) body) where f is marked
-   * :binder, return the list vl of the variables it binds in body. If
-   * inclLetBinder is true, this is also the case if f is marked :let-binder,
-   * where vl is the list of its bindings. Otherwise, return nullptr.
-   */
-  const ExprValue* getBinderList(const ExprValue* t, bool inclLetBinder) const;
-  /**
-   * Get the free variables of t, where the variables of binders (functions
-   * marked :binder) are bound in their body. Applications of :let-binder are
-   * conservatively treated as not binding anything. The parameters in t, which
-   * are never bound, are included. Uses and updates the cache c.
-   */
-  const std::vector<const ExprValue*>& getFreeVars(const ExprValue* t,
-                                                   FreeVarCache& c);
-  /**
-   * Mark that lam is the macro for name defined by a define-fun in a
-   * reference file, see ReferenceDefineFun::MACRO. Unlike other macros,
-   * expanding it checks that no variable is captured, see
-   * checkMacroCapture.
-   */
-  void markReferenceMacro(const Expr& lam, const std::string& name);
-  /**
-   * Return the error if expanding a macro marked by markReferenceMacro
-   * captured a variable since the last call to this method, or the empty
-   * string otherwise. The caller is responsible for reporting the error.
-   */
-  std::string takeMacroCaptureError();
   /** make binder list */
   Expr mkBinderList(const ExprValue* ev, const std::vector<Expr>& vs);
   /** */
@@ -465,15 +416,6 @@ class State
    */
   Expr mkBetaReduceInternal(const std::vector<ExprValue*>& children);
   /**
-   * Return the error if beta-reducing children, the application of a macro
-   * marked by markReferenceMacro, captures a variable, or the empty string
-   * otherwise. A variable is captured if it is free in an argument and bound
-   * in the body by a binder in whose scope the corresponding parameter
-   * occurs. Applications of :let-binder are conservatively treated as binding
-   * every variable in their list of bindings.
-   */
-  std::string checkMacroCapture(const std::vector<ExprValue*>& children);
-  /**
    * Constructs a new expression from k and children, or returns a
    * previous one if the same call to mkExprInternal was made previously.
    */
@@ -590,11 +532,6 @@ class State
   bool d_inGarbageCollection;
   /** Whether the last checked step proved false at assumption level zero. */
   bool d_lastStepProvesFalseAtLevelZero;
-  /** The macros marked by markReferenceMacro, and their names */
-  std::unordered_map<const ExprValue*, std::pair<Expr, std::string>>
-      d_refMacros;
-  /** The first capture error from expanding a macro in d_refMacros, if any */
-  std::string d_macroCaptureError;
   //--------------------- utilities
   /** Options */
   Options& d_opts;
