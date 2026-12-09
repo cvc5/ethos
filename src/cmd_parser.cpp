@@ -965,6 +965,8 @@ bool CmdParser::parseNextCommand()
         d_lex.parseError("Cannot use reset in signature files");
       }
       d_state.reset(d_isReference);
+      // the macros of a reference file are forgotten with their symbols
+      d_eparser.resetReferenceMacros();
     }
     break;
     // (step i F? :rule R :premises (p1 ... pn) :args (t1 ... tm))

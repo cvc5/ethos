@@ -86,6 +86,11 @@ class ExprParser
    */
   void markReferenceMacro(const Expr& lam, const std::string& name);
   /**
+   * Called after a reset. Forget the macros marked by markReferenceMacro whose
+   * names are no longer bound to them, since the reset forgot their symbols.
+   */
+  void resetReferenceMacros();
+  /**
    * Parse and bind a let list, i.e. ((x1 t1) ... (xn tn)), where x1...xn are
    * symbols to bind to terms t1...tn.
    */

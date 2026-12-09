@@ -1492,6 +1492,23 @@ void ExprParser::markReferenceMacro(const Expr& lam, const std::string& name)
   d_refMacroNames.insert(name);
 }
 
+void ExprParser::resetReferenceMacros()
+{
+  // A reset may be ignored, e.g. after the query of a reference file, hence
+  // we only forget the macros whose name is no longer bound to them.
+  d_refMacroNames.clear();
+  for (auto it = d_refMacros.begin(); it != d_refMacros.end();)
+  {
+    if (d_state.getVar(it->second.second).getValue() != it->first)
+    {
+      it = d_refMacros.erase(it);
+      continue;
+    }
+    d_refMacroNames.insert(it->second.second);
+    ++it;
+  }
+}
+
 void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
 {
   if (d_refMacroNames.empty())

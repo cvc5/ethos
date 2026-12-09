@@ -285,6 +285,7 @@ set_tests_properties(no-parse-signature-fail PROPERTIES TIMEOUT 40)
 ethos_test_opts(max-code-point-unicode.eo --max-code-point=0x10FFFF)
 ethos_test_opts(max-code-point-ascii.eo --max-code-point=127)
 ethos_test_opts(reference-define-fun-macro.eo --reference-define-fun=macro)
+ethos_test_opts(reference-define-fun-macro-reset.eo --reference-define-fun=macro)
 
 add_test(
   NAME max-code-point-invalid-fail.eo
@@ -370,6 +371,9 @@ ethos_fail_test_opts(reference-define-fun-macro-overload-fail.eo
                      --reference-define-fun=macro)
 ethos_fail_test_opts(reference-define-fun-macro-overload-decl-fail.eo
                      "The definition of P has the name of another symbol"
+                     --reference-define-fun=macro)
+ethos_fail_test_opts(reference-define-fun-macro-reset-query-fail.eo
+                     "The symbol P has the name of a definition"
                      --reference-define-fun=macro)
 ethos_fail_test(let-capture-reference-fail.eo
                 "is bound in the scope of a let whose term has it as a free variable")
