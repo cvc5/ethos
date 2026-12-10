@@ -49,11 +49,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import report  # noqa: E402
 import sem_features  # noqa: E402
 import sem_target  # noqa: E402
-from sem_lang import (CASE_OF, added_cases, aggregate_programs,  # noqa: E402
-                      counts, declared_type, defined_names, die, rule_args,
-                      excluded_features, excludes, lean_clauses,
+from sem_lang import (CASE_OF, counts, declared_type,  # noqa: E402
+                      defined_names, die, excluded_features, excludes,
+                      given_cases, lean_clauses,
                       program_signatures, read_config, read_macros, read_text,
-                      read_vocabulary, smt_type, write_text)
+                      read_vocabulary, rule_args, smt_type, write_text)
 
 # The project directory of the compiler, tools/eoc: the semantics it ships
 # and the files a run writes are its, not this file's directory.
@@ -304,10 +304,10 @@ class Ctx:
 
   def __init__(self, blocks, what, vocab, macros, decls):
     self.written = defined_names(blocks)
-    # What may be given a case by another entry, and which are, see
-    # Symbol._added.
-    self.signatures = program_signatures(blocks)
-    self.added = added_cases(blocks, self.signatures)
+    # The programs an entry may give a case, and the cases given, see
+    # Symbol._given.
+    self.signatures = program_signatures(blocks, decls)
+    self.given = given_cases(blocks, self.signatures)
     self.what = what
     self.vocab = vocab
     self.macros = macros
@@ -318,10 +318,10 @@ class Ctx:
     self.raw_operators = decls.raw_operators
     self.missing = []
 
-  def added_params(self, name):
-    """What the cases that other entries add to a program bind."""
+  def given_params(self, name):
+    """What the cases that entries give a program bind."""
     return [declared_type(p, entry, self)
-            for entry, binders in self.added.get(name, ())
+            for entry, binders in self.given.get(name, ())
             for p in binders.items]
 
   def need(self, name, who, why='names'):
@@ -1089,8 +1089,8 @@ def compile_all(sets):
 DEF_RE = re.compile(r'\((?:program|define|declare-const|'
                     r'declare-parameterized-const) (\S+)')
 USE_RE = re.compile(r'[\$@][\w.@$+*/<>=^!?-]+|\b[\w.]+\b')
-# A program that holds a case an entry adds to another, the one it names.
-ADDED_RE = re.compile(r'^\(program %s(\S+) .*?^\)$' % re.escape(CASE_OF),
+# A program that holds a case an entry gives another, the one it names.
+GIVEN_RE = re.compile(r'^\(program %s(\S+) .*?^\)$' % re.escape(CASE_OF),
                       re.M | re.S)
 # A program the target's template declares without a body, which is the whole
 # of the line: a name and what the program takes and gives back.
@@ -1110,7 +1110,7 @@ def template_forward_decls(path):
   return set(FWD_RE.findall(read_text(path)))
 
 
-def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
+def check_order(blocks, name, exempt=(), declared=()):
   """Every name a block uses must be defined by that block or an earlier one.
 
   This is what the ordering of a definitions file is for, and the only thing
@@ -1125,30 +1125,25 @@ def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
 
   `declared` names what the template forward declares, which stands ahead of
   every block; see template_forward_decls.
-
-  `aggregates` names the programs the cases of a set are spliced into. Those
-  are the template's, so a block that writes a program of one of those names,
-  which is what a fallback compiles to, adds cases to it rather than defining
-  it, see Symbol._fallback and DefsBlock::d_last.
   """
-  # A case that an entry adds to a program stands in that program, so it is
-  # there that what it names has to be defined, see Symbol._added.
-  added = collections.defaultdict(str)
+  # A case that an entry gives a program stands in that program, so it is there
+  # that what it names has to be defined, see Symbol._given. An aggregate is of
+  # the template and stands after every block.
+  given = collections.defaultdict(str)
 
   def take(m):
-    added[m.group(1)] += m.group(0)
+    given[m.group(1)] += m.group(0)
     return ''
-  blocks = [(sym, ADDED_RE.sub(take, text)) for sym, text in blocks]
+  blocks = [(sym, GIVEN_RE.sub(take, text)) for sym, text in blocks]
   owner = {d: -1 for d in declared}
   for i, (_sym, text) in enumerate(blocks):
     for d in DEF_RE.findall(text):
-      if d not in aggregates:
-        owner.setdefault(d, i)
+      owner.setdefault(d, i)
   bad = 0
   for i, (sym, text) in enumerate(blocks):
     # A name in a comment is not a use: what the block says about itself may
     # well name a block that comes after it.
-    text += ''.join(added[d] for d in DEF_RE.findall(text) if d in added)
+    text += ''.join(given[d] for d in DEF_RE.findall(text) if d in given)
     body = DEPENDS_DIRECTIVE.sub('', DEF_RE.sub('', text))
     body = re.sub(r';[^\n]*', '', body)
     for u in sorted(set(USE_RE.findall(body))):
@@ -1585,8 +1580,7 @@ def main():
       bad += check_order(blocks, report.rel(config.target),
                          config.decls.helper_prefixes()
                          + config.decls.constructor_prefixes(),
-                         template_forward_decls(AGGREGATE_TEMPLATE),
-                         aggregate_programs(config.decls))
+                         template_forward_decls(AGGREGATE_TEMPLATE))
       for text, target, what in written(blocks, config):
         state, wrong = check_current(text, target)
         done.append((report.rel(target), state, None if wrong else what))

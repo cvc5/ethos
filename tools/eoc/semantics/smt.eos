@@ -138,10 +138,10 @@
 ;             has, if it says nothing
 ;
 ; A program below may answer for one type apart from the rest, as equality does
-; for regular languages. The type gives it that case, as :adds-case (binder...)
-; <application> <return>, and the program tries it before its own. What a program
-; names is there wherever the program is, so a calculus with equality and no
-; regular languages is one whose equality says nothing of them.
+; for regular languages. The type gives it that case, as :case (binder...)
+; <application> <return>, and the program tries it before its own. What a
+; program names is there wherever the program is, so a calculus with equality and
+; no regular languages is one whose equality says nothing of them.
 ;
 ; They stand here rather than in the section of their theory because everything
 ; below is written over them, and because the datatypes, the functions and the
@@ -164,10 +164,10 @@
   :wf "false"
   :default (smt.re "re.none")
   ; It is the type of a term all the same.
-  :adds-case () ($smtx_type_wf RegLan) "true"
+  :case () ($smtx_type_wf RegLan) "true"
   ; Two of them are equal when they accept the same language, which is what the
   ; native decides.
-  :adds-case ((r1 SmtRegLan) (r2 SmtRegLan))
+  :case ((r1 SmtRegLan) (r2 SmtRegLan))
     ($smtx_model_eval_= (smt.re r1) (smt.re r2))
     (smt.bool ("re_ext_eq" r1 r2)))
 
@@ -384,10 +384,10 @@
   :default ($vsm_Fun ("default_fun_id") Ti Te)
   ; A term may be of it where what it takes and what it gives both are types of
   ; a term.
-  :adds-case ((T SmtType) (U SmtType))
+  :case ((T SmtType) (U SmtType))
     ($smtx_type_wf (FunType T U))
     ("and" ($smtx_type_wf_component T) ($smtx_type_wf U))
-  :adds-case ((T SmtType) (U SmtType) (V SmtType))
+  :case ((T SmtType) (U SmtType) (V SmtType))
     ($smtx_typeof_apply (FunType T U) V)
     ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
 
@@ -396,7 +396,7 @@
 (define-sort DtcAppType (Ti Te)
   :wf "false"
   :inhabited "false"
-  :adds-case ((T SmtType) (U SmtType) (V SmtType))
+  :case ((T SmtType) (U SmtType) (V SmtType))
     ($smtx_typeof_apply (DtcAppType T U) V)
     ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
 

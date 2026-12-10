@@ -98,7 +98,7 @@ So a calculus over `Bool` alone has no `Int` in its Lean, its Rust or its
 verification conditions. A program that names a type brings it into every
 calculus that has the program, so where a program has a case for one type only,
 the type says it: that two regular languages are equal when they accept the same
-words is an `:adds-case` of `RegLan` rather than a case of `=`. An operator that
+words is a `:case` that `RegLan` gives rather than a case of `=`. An operator that
 is overloaded in one program does bring in every type it is over, as `+` over
 `Int` brings in `Real`. A calculus that is to have a type it does not reach, e.g.
 because proofs written by hand over the Lean name it, says `:keep` on the

@@ -245,7 +245,7 @@ class Features(unittest.TestCase):
                                r'\(echo "eoc-needs .*\$vsm_Char"\)\n')
         self.assertRegex(text, r"\n; \$eoc-native-calls .*\$smtx_map_lookup ")
 
-    def test_a_type_may_add_a_case_to_a_program(self):
+    def test_a_type_may_give_a_program_a_case(self):
         # The case is the type's and the program declares what it binds, so
         # equality names no regular language and can still be given one.
         text = self.compile()
@@ -255,32 +255,32 @@ class Features(unittest.TestCase):
         equality = equality.split("\n)", 1)[0]
         self.assertIn("(r1 $smt_RegLan)", equality)
         self.assertNotIn("$vsm_RegLan", equality)
-        self.refused("a case of a program of the set, and $smtx_none is none",
+        self.refused("an aggregate, and $smtx_none is neither",
                      lambda: self.compile(
                          self.shipped() + "(define-sort Text ()\n"
-                         "  :adds-case () ($smtx_none Text) \"true\")\n"))
+                         "  :case () ($smtx_none Text) \"true\")\n"))
 
     def test_a_symbol_may_say_what_applying_it_is(self):
-        # The cases of a fallback stand after every symbol's and before the
-        # general one of an application, and one of the evaluator evaluates the
-        # terms it binds itself. No other case names the evaluator.
+        # The cases given an aggregate stand after every symbol's and before
+        # the general one of an application, and one of the evaluator evaluates
+        # the terms it binds itself. No other case names the evaluator.
         given = """
 (section "A binder that is applied")
 (define-symbol lambda ((s <string>) (T SmtType) (F SmtTerm))
   :typeof none
-  :typeof-fallback ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
-    (apply (lambda s T x1) x2)
+  :case ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    ($smtx_typeof (apply (lambda s T x1) x2))
     ("ite" ("Teq" ($smtx_typeof x2) T) ($smtx_typeof x1) none)
   :value %s
-  :value-fallback ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
-    (apply (lambda s T x1) x2)
+  :case ((M SmtModel) (s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    ($smtx_model_eval M (apply (lambda s T x1) x2))
     ($smtx_model_eval ("model_push" M s T ($smtx_model_eval M x2)) x1))
 """
         text = self.compile(self.shipped() + given % "smt.not_value")
-        self.assertIn("(($smtx_model_eval M ($sm_apply ($sm_lambda s T x1) x2))",
-                      text)
-        self.assertIn("(($smtx_typeof ($sm_apply ($sm_lambda s T x1) x2))",
-                      text)
+        self.assertIn("(($eoc_case_$smtx_model_eval M "
+                      "($sm_apply ($sm_lambda s T x1) x2))", text)
+        self.assertIn("(($eoc_case_$smtx_typeof "
+                      "($sm_apply ($sm_lambda s T x1) x2))", text)
         self.refused("is the aggregate this case is a part of",
                      lambda: self.compile(
                          self.shipped() + given % "($smtx_model_eval M F)"))

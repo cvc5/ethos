@@ -213,6 +213,15 @@ std::string fwdOf(const std::string& prog, const std::string& name)
   return ss.str();
 }
 
+/** What the program is called that gives cases of another, before its name. */
+const std::string s_caseOf = "$eoc_case_";
+
+/** Whether name is the name of such a program. */
+bool givesCases(const std::string& name)
+{
+  return name.compare(0, s_caseOf.size(), s_caseOf) == 0;
+}
+
 }  // namespace
 
 void DefsFile::addBlock(const std::string& sym, const std::string& text)
@@ -230,9 +239,9 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
   // names its block after the symbol instead, and is the embedding's own by
   // the datatype being so. See DefsBlock::d_own and DefsBlock::d_literal.
   const bool namedAfterConstant = embedDatatypeOf(sym) != nullptr;
-  // What the cases the block gives an aggregate itself name, and what the
-  // rest of it does, see DefsBlock::d_lastUses.
-  std::set<std::string> lastUses, otherUses;
+  // What the cases the block gives other programs name, and what the rest of
+  // it does, see DefsBlock::d_caseUses.
+  std::set<std::string> caseUses, otherUses;
   for (const std::string& f : forms(text))
   {
     const std::string kind = formKind(f);
@@ -255,14 +264,8 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
     }
     const std::string name = formName(f);
     namesOf(f, b.d_uses);
-    namesOf(f, isAggregate(name) ? lastUses : otherUses);
-    // A program of an aggregate's own name gives it cases rather than
-    // defining it, see DefsBlock::d_last, so what calls the aggregate does
-    // not need the block.
-    if (!isAggregate(name))
-    {
-      b.d_defs.insert(name);
-    }
+    namesOf(f, givesCases(name) ? caseUses : otherUses);
+    b.d_defs.insert(name);
     if (kind == "declare-const" || kind == "declare-parameterized-const"
         || kind == "define")
     {
@@ -298,11 +301,11 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
   {
     b.d_uses.erase(d);
   }
-  for (const std::string& u : lastUses)
+  for (const std::string& u : caseUses)
   {
     if (b.d_uses.count(u) != 0 && otherUses.count(u) == 0)
     {
-      b.d_lastUses.insert(u);
+      b.d_caseUses.insert(u);
     }
   }
   for (const std::string& d : b.d_defs)
@@ -310,18 +313,6 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
     d_owner[d] = d_blocks.size();
   }
   d_blocks.push_back(b);
-}
-
-bool DefsFile::isAggregate(const std::string& name) const
-{
-  for (const DefsAggregate& a : d_aggregates)
-  {
-    if (a.d_name == name)
-    {
-      return true;
-    }
-  }
-  return false;
 }
 
 const DefsAggregate* DefsFile::aggregateOf(const std::string& name) const
@@ -374,24 +365,11 @@ void DefsFile::classifyProgram(DefsBlock& b,
   // aggregate it feeds takes, or an auxiliary one the cases call, which is
   // copied as it stands. Which aggregate a per-symbol program belongs to, and
   // where what is taken from it goes, is what the head of the file says.
-  // A program of the aggregate's own name gives cases of that aggregate
-  // rather than of one symbol, which are written after all of those, see
-  // DefsBlock::d_last.
-  for (const DefsAggregate& agg : d_aggregates)
+  if (givesCases(name))
   {
-    if (agg.d_name == name)
-    {
-      std::vector<std::string> cases = casesOf(f, name, name);
-      std::vector<std::string>& out = b.d_last[agg.d_into];
-      out.insert(out.end(), cases.begin(), cases.end());
-      return;
-    }
-  }
-  const std::string caseOf = "$eoc_case_";
-  if (name.compare(0, caseOf.size(), caseOf) == 0)
-  {
-    // A case of a program of another block, see DefsBlock::d_cases.
-    const std::string prog = name.substr(caseOf.size());
+    // Cases of a program that is not about the block alone, see
+    // DefsBlock::d_cases.
+    const std::string prog = name.substr(s_caseOf.size());
     std::vector<std::string> cases = casesOf(f, name, prog);
     std::vector<std::string>& out = b.d_cases[prog];
     out.insert(out.end(), cases.begin(), cases.end());
@@ -618,11 +596,10 @@ std::set<std::string> namesIn(const std::string& text)
   return ret;
 }
 
-std::string addCases(const std::string& prog,
+std::string casesFor(const std::string& name,
                      const std::vector<const DefsBlock*>& blocks)
 {
-  const std::string name = formName(prog);
-  std::string added;
+  std::string ret;
   for (const DefsBlock* b : blocks)
   {
     std::map<std::string, std::vector<std::string>>::const_iterator it =
@@ -631,16 +608,26 @@ std::string addCases(const std::string& prog,
     {
       for (const std::string& c : it->second)
       {
-        added += c + "\n  ";
+        ret += "  " + c + "\n";
       }
     }
   }
-  if (added.empty())
+  return ret;
+}
+
+std::string addCases(const std::string& prog,
+                     const std::vector<const DefsBlock*>& blocks)
+{
+  const std::string name = formName(prog);
+  const std::string given = casesFor(name, blocks);
+  if (given.empty())
   {
     return prog;
   }
-  const std::string first = casesOf(prog, name, name).front();
-  return std::string(prog).insert(prog.find(first), added);
+  // They are put right before its first case, so the indentation that the first
+  // of them comes with goes after the last instead.
+  const size_t first = prog.find(casesOf(prog, name, name).front());
+  return std::string(prog).insert(first, given.substr(2) + "  ");
 }
 
 std::vector<const DefsBlock*> orderByDeclarations(
@@ -655,9 +642,9 @@ std::vector<const DefsBlock*> orderByDeclarations(
       owner[d] = b;
     }
   }
-  // What the blocks that add a case to a program of each use, which has to
+  // What the blocks that give a case to a program of each use, which has to
   // stand before it as what it uses itself does, see DefsBlock::d_cases.
-  std::map<const DefsBlock*, std::set<std::string>> addedUses;
+  std::map<const DefsBlock*, std::set<std::string>> givenUses;
   for (const DefsBlock* b : blocks)
   {
     for (const std::pair<const std::string, std::vector<std::string>>& c :
@@ -667,7 +654,7 @@ std::vector<const DefsBlock*> orderByDeclarations(
           owner.find(c.first);
       if (it != owner.end())
       {
-        addedUses[it->second].insert(b->d_uses.begin(), b->d_uses.end());
+        givenUses[it->second].insert(b->d_uses.begin(), b->d_uses.end());
       }
     }
   }
@@ -688,14 +675,14 @@ std::vector<const DefsBlock*> orderByDeclarations(
         };
         for (const std::string& u : b->d_uses)
         {
-          // What only cases written after every block name need not stand
-          // before this one, see DefsBlock::d_lastUses.
-          if (b->d_lastUses.count(u) == 0)
+          // What only cases written elsewhere name need not stand before
+          // this one, see DefsBlock::d_caseUses.
+          if (b->d_caseUses.count(u) == 0)
           {
             place(u);
           }
         }
-        for (const std::string& u : addedUses[b])
+        for (const std::string& u : givenUses[b])
         {
           place(u);
         }

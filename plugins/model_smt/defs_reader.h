@@ -112,13 +112,12 @@ struct DefsBlock
    */
   std::set<std::string> d_uses;
   /**
-   * Those of d_uses that only the cases of d_last name. Those cases are
-   * written after every block's, so what they name is placed where the rest
-   * of the input places it rather than ahead of this block, and the cases of
-   * the other aggregates stand in the order they would without them. See
-   * orderByDeclarations.
+   * Those of d_uses that only d_cases names. Those cases are written in the
+   * program each is of, so it is there that what they name has to stand
+   * rather than ahead of this block, and the cases of the aggregates stand in
+   * the order they would without them. See orderByDeclarations.
    */
-  std::set<std::string> d_lastUses;
+  std::set<std::string> d_caseUses;
   /**
    * Whether the block stands whether or not the input declares its symbol,
    * which `(echo "eoc-keep symbol X")` is what says. A few symbols are the
@@ -185,19 +184,17 @@ struct DefsBlock
    */
   std::map<std::string, std::vector<std::string>> d_at;
   /**
-   * The cases the block gives an aggregate by a program of that aggregate's
-   * own name, keyed by the aggregate's marker as d_at is. They are written
-   * after the cases every block contributes, so a case that matches more than
-   * a symbol applied to its arguments, e.g. any application of a certain
-   * shape, is tried only once every symbol's own case has been.
-   */
-  std::map<std::string, std::vector<std::string>> d_last;
-  /**
-   * The cases the block adds to a program of another, keyed by that program,
-   * each given by a program named `$eoc_case_` and the name of it. They are the
-   * block's: that two regular languages are equal when they accept the same
-   * words is said by the type of them, so equality names no such type and a
-   * calculus that has only Booleans has no other. See addCases.
+   * The cases the block gives a program that is not about it alone, keyed by
+   * that program, each given by a program named `$eoc_case_` and the name of
+   * it. They are there where the block is, so that two regular languages are
+   * equal when they accept the same words is said by the type of them, and
+   * equality names no such type in a calculus that has only Booleans.
+   *
+   * They stand before what the program says of whatever is left: in one that
+   * another block defines, before its own cases, see addCases; in an
+   * aggregate, after the cases that every block contributes, so a case that
+   * matches any application of a certain shape is tried only once every
+   * symbol's own has been.
    */
   std::map<std::string, std::vector<std::string>> d_cases;
 };
@@ -272,8 +269,6 @@ class DefsFile
    * $eoc_transform_ whatever order the head declares them in.
    */
   const DefsAggregate* aggregateOf(const std::string& name) const;
-  /** Whether name is the name of an aggregate itself, e.g. $eo_to_smt. */
-  bool isAggregate(const std::string& name) const;
   /** The same, for a program written over values. */
   const DefsHelper* helperOf(const std::string& name) const;
   /**
@@ -304,16 +299,20 @@ class DefsFile
 std::set<std::string> namesIn(const std::string& text);
 
 /**
- * The program prog with the cases that blocks add to it, see
- * DefsBlock::d_cases. They stand before its own, which are what is left.
+ * The cases that blocks give the program called name, each on a line of its
+ * own and indented as a case is, see DefsBlock::d_cases.
  */
+std::string casesFor(const std::string& name,
+                     const std::vector<const DefsBlock*>& blocks);
+
+/** The program prog with the cases that blocks give it before its own. */
 std::string addCases(const std::string& prog,
                      const std::vector<const DefsBlock*>& blocks);
 
 /**
  * Order blocks by the input declaration order. Before each declared block,
  * recursively place any dependency block whose symbol is not itself declared.
- * What a case added to a program of a block names is a dependency of it too.
+ * What a case given to a program of a block names is a dependency of it too.
  */
 std::vector<const DefsBlock*> orderByDeclarations(
     const std::vector<const DefsBlock*>& blocks,

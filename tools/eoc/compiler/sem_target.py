@@ -23,7 +23,7 @@ shapes themselves are at the foot of the file.
 """
 
 from sem_lang import (FAMILY, Scope, applied, cast, declared_type, die,
-                      ADDS_CASE, fallback_attr, merged_params)
+                      CASE, merged_params)
 
 
 # What an argument written as the input wrote it stands for: itself where the
@@ -347,7 +347,7 @@ class Aggregate:
     for what is left is not written: it could never be reached.
     """
     name = self.helper_of(entry)
-    params = merged_params(entry.name, params + ctx.added_params(name))
+    params = merged_params(entry.name, params + ctx.given_params(name))
     lines = ['  ((%s %s) %s)' % (name, pat, rhs) for pat, rhs in cases]
     if self.otherwise is not None and not total:
       v, t, gives = self.otherwise
@@ -521,10 +521,10 @@ class Shape:
       out[k] = _case_arity
       if a.helper is not None:
         out[a.helper_attr] = _case_arity
-      # A case of the aggregate that is not headed by the symbol, tried after
-      # every symbol's own case: what it binds, what it matches and what it
-      # returns. See Symbol._fallback.
-      out[fallback_attr(k)] = 3
+    if self.aggregates:
+      # A case of a program that is not about the entry alone: what it binds,
+      # what it matches and what it returns. See Symbol._given.
+      out[CASE] = 3
     # What the compilation has no place for at all. What says so is written on
     # the thing itself: a symbol, and the methods and the proof rules that
     # dropping one would leave behind.
@@ -565,9 +565,8 @@ class Shape:
     out = set(self.aggregates)
     out.update(a.helper_attr for a in self.aggregates.values()
                if a.helper_attr is not None)
-    out.update(fallback_attr(k) for k in self.aggregates)
-    if ADDS_CASE in self.extra:
-      out.add(ADDS_CASE)
+    if self.aggregates:
+      out.add(CASE)
     return out
 
 
@@ -990,13 +989,8 @@ VALUES = Shape([VALUE_TYPEOF, VALUE_CANONICAL], constructor=None,
 # type, nor a value or a literal above for being one, so a theory a calculus
 # does not use is not in what is written for it. The ones the embedding is
 # itself written over are those its template names, see ModelSmt::loadDefs.
-# A type also gives a program of the set the case that is about that type, as
-# :adds-case (binder...) <application> <return>, see Symbol._added. What names
-# a type takes it along, so a program that had the case itself would put the
-# type in every calculus that has the program.
 TYPES = Shape([TYPE_WF, TYPE_BOUNDED, TYPE_DEFAULT, TYPE_INHABITED], constructor=TYPE_CONSTANT,
-              keyword='define-sort', noun='type',
-              extra_attrs={'alias': 1, ADDS_CASE: 3})
+              keyword='define-sort', noun='type', extra_attrs={'alias': 1})
 
 INPUT_SYMBOLS = Shape([TERM, TYPE, IS_LIST_NIL])
 

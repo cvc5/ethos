@@ -64,7 +64,7 @@ Which theories are in the output follows from the calculus. `DefsFile::select` i
 the symbols and the literals of the input reach, together with the ones the
 template itself names. Whatever a block names comes with it, so a program every
 calculus has names no type that not every calculus has: the case that is about
-one type is said by the type, with `:adds-case`, and is there exactly when the
+one type is said by the type, with `:case`, and is there exactly when the
 type is. What a native builds is in its text rather than in a block, so the
 compiler reads those names off the text and writes them into each block that
 calls it, as an `eoc-needs` directive.

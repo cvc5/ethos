@@ -255,14 +255,6 @@ void ModelSmt::loadDefs()
                        << std::endl;
       }
     }
-    for (const std::pair<const std::string, std::vector<std::string>>& at :
-         b->d_last)
-    {
-      for (const std::string& l : at.second)
-      {
-        d_last[at.first] << "  " << l << std::endl;
-      }
-    }
   };
   // Whether every constructor of what the block builds is the embedding's
   // own, which is what the datatype says of itself: those stand in the order
@@ -318,6 +310,12 @@ void ModelSmt::loadDefs()
       continue;
     }
     emitAt(b);
+  }
+  // After what each symbol says of an aggregate go the cases that match more
+  // than the symbol, see DefsBlock::d_cases.
+  for (const DefsAggregate& a : d_smtDefs.getAggregates())
+  {
+    d_at[a.d_into] << casesFor(a.d_name, blocks);
   }
   // The programs follow the same order, which they may because each evaluator
   // is forward declared above; a method that is not, having been written
@@ -383,14 +381,12 @@ void ModelSmt::finalize()
   // now, go back and compile *.eo for the proof rules
   std::string finalSmt = readResource("plugins/model_smt/model_smt.eo");
   // What the signatures said about their symbols, each at the marker the
-  // aggregate it belongs to names, and after those the cases a signature gave
-  // the aggregate itself. A marker no block wrote anything at is
+  // aggregate it belongs to names. A marker no block wrote anything at is
   // written all the same, since the template has to be left with no
   // placeholder in it whatever an input reaches.
   for (const DefsAggregate& a : d_smtDefs.getAggregates())
   {
-    replacePlaceholder(finalSmt, a.d_into,
-                       d_at[a.d_into].str() + d_last[a.d_into].str());
+    replacePlaceholder(finalSmt, a.d_into, d_at[a.d_into].str());
   }
   for (const DefsHelper& h : d_smtDefs.getHelpers())
   {
