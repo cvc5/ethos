@@ -94,12 +94,15 @@ takes those that the calculus reaches:
   `declare-consts`, since a proof may write one that no symbol names;
 - everything an entry that says `:keep` names.
 
-Matching on a type or on a value does not reach it: a case of `=` for regular
-languages is written where something else brings in regular languages, and is
-left out elsewhere. So a calculus over `Bool` alone has no `Int` in its Lean,
-its Rust or its verification conditions. One that is to have a type it does not
-reach, e.g. because proofs written by hand over the Lean name it, says `:keep`
-on the `define-sort` of it.
+So a calculus over `Bool` alone has no `Int` in its Lean, its Rust or its
+verification conditions. A program that names a type brings it into every
+calculus that has the program, so where a program has a case for one type only,
+the type says it: that two regular languages are equal when they accept the same
+words is an `:adds-case` of `RegLan` rather than a case of `=`. An operator that
+is overloaded in one program does bring in every type it is over, as `+` over
+`Int` brings in `Real`. A calculus that is to have a type it does not reach, e.g.
+because proofs written by hand over the Lean name it, says `:keep` on the
+`define-sort` of it.
 
 **A feature is excluded by name.** A feature is a part of the SMT-LIB language
 itself that a *proof* can use whatever its signature declares, so it cannot be

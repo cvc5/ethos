@@ -238,12 +238,27 @@ class Features(unittest.TestCase):
 
     def test_what_a_native_names_is_said(self):
         # A native is text of a backend, so what it builds is in no block.
+        # The block that calls it says so, and the head says which programs
+        # the natives call.
         text = self.compile()
-        self.assertIn("; $eoc-native pack_seq $ssm_cons $ssm_empty\n", text)
-        said = [l for l in text.split("\n")
-                if l.startswith("; $eoc-native eval_map_diff ")]
-        self.assertEqual(len(said), 1)
-        self.assertIn(" $smtx_map_lookup ", said[0])
+        self.assertRegex(text, r'\n; -- \$smtx_re_canonical\n'
+                               r'\(echo "eoc-needs .*\$vsm_Char"\)\n')
+        self.assertRegex(text, r"\n; \$eoc-native-calls .*\$smtx_map_lookup ")
+
+    def test_a_type_may_add_a_case_to_a_program(self):
+        # The case is the type's and the program declares what it binds, so
+        # equality names no regular language and can still be given one.
+        text = self.compile()
+        self.assertIn("(($eoc_case_$smtx_model_eval_= ($vsm_RegLan r1) "
+                      "($vsm_RegLan r2))", text)
+        equality = text.split("(program $smtx_model_eval_=\n", 1)[1]
+        equality = equality.split("\n)", 1)[0]
+        self.assertIn("(r1 $smt_RegLan)", equality)
+        self.assertNotIn("$vsm_RegLan", equality)
+        self.refused("a case of a program of the set, and $smtx_none is none",
+                     lambda: self.compile(
+                         self.shipped() + "(define-sort Text ()\n"
+                         "  :adds-case () ($smtx_none Text) \"true\")\n"))
 
     def test_a_symbol_may_say_what_applying_it_is(self):
         # The cases of a fallback stand after every symbol's and before the

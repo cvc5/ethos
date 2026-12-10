@@ -59,13 +59,15 @@ The [configuration reference](https://github.com/ajreynol/eunoia/blob/main/tools
 describes that contract. Tables here are explanatory copies, not mechanically
 compared with that implementation.
 
-Which theories are in the output follows from the calculus. `DefsSelection` in
+Which theories are in the output follows from the calculus. `DefsFile::select` in
 [`defs_reader.h`](../../../plugins/model_smt/defs_reader.h) takes the blocks that
 the symbols and the literals of the input reach, together with the ones the
-template itself names, and leaves out of the programs it takes the cases that
-match a type or a value that was not reached. What a native builds is in its
-text rather than in a block, so the compiler reads those names off the text and
-writes them in the head of each generated file, as `$eoc-native` lines.
+template itself names. Whatever a block names comes with it, so a program every
+calculus has names no type that not every calculus has: the case that is about
+one type is said by the type, with `:adds-case`, and is there exactly when the
+type is. What a native builds is in its text rather than in a block, so the
+compiler reads those names off the text and writes them into each block that
+calls it, as an `eoc-needs` directive.
 
 A feature is a part of the SMT-LIB language itself, such as datatypes, that a
 proof can use whatever its signature declares. A template marks what belongs to

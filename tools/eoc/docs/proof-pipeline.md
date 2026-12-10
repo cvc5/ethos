@@ -243,10 +243,9 @@ is the reference for the language.
 cases into the aggregate programs, copying everything else through unchanged.
 Reading text rather than terms is what stops the embedding definitions from
 being expanded on the way. The plugin algorithms hold no per-symbol semantics:
-they take the blocks the input needs together with the blocks those name, leave
-out the cases that match a type or a value none of those has, put what each says
-where it belongs in the template, and check that no declared symbol was left
-without a meaning. Where each form goes is settled by the name
+they take the blocks the input needs together with the blocks those name, put
+what each says where it belongs in the template, and check that no declared
+symbol was left without a meaning. Where each form goes is settled by the name
 it defines -- a constructor with the terms, the types or the values of its
 family, and every auxiliary program together in one stream before the first
 aggregate whose cases may call one. Which aggregates there are the stage does
@@ -303,6 +302,25 @@ A `:value-fallback` is the one case that may name `$smtx_model_eval`: it binds
 terms rather than their values, so it says itself what each is evaluated in. In
 Lean the evaluator is a structural recursion, so what it evaluates has to be a
 subterm of what the case matched.
+
+A type gives a *program* of the set a case the same way, by `:adds-case
+(binder...) <application> <return>`:
+
+```
+(define-sort RegLan ()
+  :wf "false"
+  :default (smt.re "re.none")
+  :adds-case ((r1 SmtRegLan) (r2 SmtRegLan))
+    ($smtx_model_eval_= (smt.re r1) (smt.re r2))
+    (smt.bool ("re_ext_eq" r1 r2)))
+```
+
+Equality then has the case in a calculus with regular languages, and names
+nothing of them in any other. The case is tried before the ones the program has
+itself, which say what is left, and where several types add one to the same
+program theirs stand in the order the types do. The program may be one that the
+set writes out or the one a symbol's `:eval` cases are written to, here that of
+`=`.
 
 The parallel `let` of the SMT-LIB semantics, `bind`, is evaluated by the
 native `eval_bind`, as `exists`, `forall` and `choice` are by theirs: its

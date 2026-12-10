@@ -669,8 +669,8 @@ class Pipeline:
         the programs the natives name in their own text, e.g. the lookup in a
         map. The head of the definitions says those, and one that a calculus
         does not have is nothing to keep."""
-        named = {n for w in self.defs_head() if w[0] == "$eoc-native"
-                 for n in w[2:] if n.startswith("$smtx_")}
+        named = {n for w in self.defs_head() if w[0] == "$eoc-native-calls"
+                 for n in w[1:]}
         return " ".join([deps, *sorted(named.difference(deps.split()))])
 
     def desugar(

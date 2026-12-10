@@ -23,7 +23,7 @@ shapes themselves are at the foot of the file.
 """
 
 from sem_lang import (FAMILY, Scope, applied, cast, declared_type, die,
-                      fallback_attr)
+                      ADDS_CASE, fallback_attr, merged_params)
 
 
 # What an argument written as the input wrote it stands for: itself where the
@@ -347,18 +347,7 @@ class Aggregate:
     for what is left is not written: it could never be reached.
     """
     name = self.helper_of(entry)
-    # Two cases may take a name apart the same way, and then declare it once:
-    # the parameters of a program are of the program, not of a case of it.
-    seen, kept = {}, []
-    for p in params:
-      v = p[1:].split()[0]
-      if v not in seen:
-        seen[v] = p
-        kept.append(p)
-      elif seen[v] != p:
-        die('%s: %s is declared as %s and as %s'
-            % (entry.name, v, seen[v], p))
-    params = kept
+    params = merged_params(entry.name, params + ctx.added_params(name))
     lines = ['  ((%s %s) %s)' % (name, pat, rhs) for pat, rhs in cases]
     if self.otherwise is not None and not total:
       v, t, gives = self.otherwise
@@ -577,6 +566,8 @@ class Shape:
     out.update(a.helper_attr for a in self.aggregates.values()
                if a.helper_attr is not None)
     out.update(fallback_attr(k) for k in self.aggregates)
+    if ADDS_CASE in self.extra:
+      out.add(ADDS_CASE)
     return out
 
 
@@ -999,8 +990,13 @@ VALUES = Shape([VALUE_TYPEOF, VALUE_CANONICAL], constructor=None,
 # type, nor a value or a literal above for being one, so a theory a calculus
 # does not use is not in what is written for it. The ones the embedding is
 # itself written over are those its template names, see ModelSmt::loadDefs.
+# A type also gives a program of the set the case that is about that type, as
+# :adds-case (binder...) <application> <return>, see Symbol._added. What names
+# a type takes it along, so a program that had the case itself would put the
+# type in every calculus that has the program.
 TYPES = Shape([TYPE_WF, TYPE_BOUNDED, TYPE_DEFAULT, TYPE_INHABITED], constructor=TYPE_CONSTANT,
-              keyword='define-sort', noun='type', extra_attrs={'alias': 1})
+              keyword='define-sort', noun='type',
+              extra_attrs={'alias': 1, ADDS_CASE: 3})
 
 INPUT_SYMBOLS = Shape([TERM, TYPE, IS_LIST_NIL])
 

@@ -49,11 +49,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import report  # noqa: E402
 import sem_features  # noqa: E402
 import sem_target  # noqa: E402
-from sem_lang import (aggregate_programs, counts,  # noqa: E402
-                      defined_names, die, rule_args,
-                      excluded_features, excludes, lean_clauses, read_config,
-                      read_macros, read_text, read_vocabulary,
-                      smt_type, write_text)
+from sem_lang import (CASE_OF, added_cases, aggregate_programs,  # noqa: E402
+                      counts, declared_type, defined_names, die, rule_args,
+                      excluded_features, excludes, lean_clauses,
+                      program_signatures, read_config, read_macros, read_text,
+                      read_vocabulary, smt_type, write_text)
 
 # The project directory of the compiler, tools/eoc: the semantics it ships
 # and the files a run writes are its, not this file's directory.
@@ -302,8 +302,12 @@ class Ctx:
   out, which is what keeps the two halves from leaning on each other silently.
   """
 
-  def __init__(self, written, what, vocab, macros, decls):
-    self.written = written
+  def __init__(self, blocks, what, vocab, macros, decls):
+    self.written = defined_names(blocks)
+    # What may be given a case by another entry, and which are, see
+    # Symbol._added.
+    self.signatures = program_signatures(blocks)
+    self.added = added_cases(blocks, self.signatures)
     self.what = what
     self.vocab = vocab
     self.macros = macros
@@ -313,6 +317,12 @@ class Ctx:
     # value layer at all. See Decls.raw_operators.
     self.raw_operators = decls.raw_operators
     self.missing = []
+
+  def added_params(self, name):
+    """What the cases that other entries add to a program bind."""
+    return [declared_type(p, entry, self)
+            for entry, binders in self.added.get(name, ())
+            for p in binders.items]
 
   def need(self, name, who, why='names'):
     if name not in self.written:
@@ -601,11 +611,6 @@ AGGREGATE_MANIFEST = """\
 ; written over values that the cases of an aggregate hand their work to,
 ; together with where they are declared ahead of it.
 ;
-; A $eoc-embed-shape line names a family of constructors that are taken
-; together, and a $eoc-native line what of the embedding the text of one native
-; names. The two are for working out which blocks an input needs, see
-; DefsSelection.
-;
 ; Compiled from plugins/model_smt/model_smt.eos, which is where an aggregate
 ; is to be changed or added. See DefsFile::read.
 ;
@@ -685,6 +690,11 @@ def head_lines(config, blocks):
   # tools/eoc/driver.py.
   for name, kinds in config.rule_args:
     out.append('; $eoc-rule-args %s %s' % (name, ' '.join(kinds)))
+  # The programs the natives name in their own text, e.g. the lookup in a map,
+  # which the driver has the trimming keep, see Pipeline.lean_deps.
+  called = {n for names in native_names().values() for n in names
+            if n.startswith('$smtx_')}
+  out.append('; $eoc-native-calls %s' % ' '.join(sorted(called)))
   if not config.is_target:
     for sym, text in list(blocks) + config.desugar_blocks:
       named = depends(sym, text)
@@ -773,21 +783,10 @@ class EmbedDatatype:
     """The type a constructor of it returns, which is the datatype itself."""
     return smt_type(self.name)
 
-  @property
-  def shape(self):
-    """Whether it is a shape a value is built over rather than one of the
-    three levels, i.e. the terms, the types and the values.
-
-    The constructors of a shape are taken together: the operations over one are
-    natives, which build them where no set says so. See DefsSelection.
-    """
-    return self.name not in ('SmtTerm', 'SmtType', 'SmtValue')
-
   def lines(self):
-    return (['; $eoc-embed-datatype %s %s %s%s'
-             % (self.cons, self.macro, self.own_into,
-                '' if self.own else ' ' + self.into)]
-            + (['; $eoc-embed-shape %s' % self.macro] if self.shape else []))
+    return ['; $eoc-embed-datatype %s %s %s%s'
+            % (self.cons, self.macro, self.own_into,
+               '' if self.own else ' ' + self.into)]
 
 
 def read_embed_datatypes(path=AGGREGATE_CONFIG):
@@ -991,9 +990,10 @@ def compile_config(config, vocab, macros):
   one and is left out, which a method that only says :lean is.
   """
   blocks = read_config(config.files, config.decls)
-  ctx = Ctx(defined_names(blocks), 'semantics/' + config.name,
-            vocab.extended(blocks), macros, config.decls)
-  out = [(b.name, t) for b, t in ((b, b.render(ctx)) for b in blocks) if t]
+  ctx = Ctx(blocks, 'semantics/' + config.name, vocab.extended(blocks), macros,
+            config.decls)
+  out = [(b.name, with_needs(t))
+         for b, t in ((b, b.render(ctx)) for b in blocks) if t]
   # The same blocks again, for what they say to the desugar stage. A block says
   # something to at most one of the two, so this is a partition of what a set
   # holds rather than a second reading of it.
@@ -1089,6 +1089,9 @@ def compile_all(sets):
 DEF_RE = re.compile(r'\((?:program|define|declare-const|'
                     r'declare-parameterized-const) (\S+)')
 USE_RE = re.compile(r'[\$@][\w.@$+*/<>=^!?-]+|\b[\w.]+\b')
+# A program that holds a case an entry adds to another, the one it names.
+ADDED_RE = re.compile(r'^\(program %s(\S+) .*?^\)$' % re.escape(CASE_OF),
+                      re.M | re.S)
 # A program the target's template declares without a body, which is the whole
 # of the line: a name and what the program takes and gives back.
 FWD_RE = re.compile(r'^\(program (\S+) \(\) :signature \([^)]*\) [^\s()]+\)[ \t]*$',
@@ -1128,6 +1131,14 @@ def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
   which is what a fallback compiles to, adds cases to it rather than defining
   it, see Symbol._fallback and DefsBlock::d_last.
   """
+  # A case that an entry adds to a program stands in that program, so it is
+  # there that what it names has to be defined, see Symbol._added.
+  added = collections.defaultdict(str)
+
+  def take(m):
+    added[m.group(1)] += m.group(0)
+    return ''
+  blocks = [(sym, ADDED_RE.sub(take, text)) for sym, text in blocks]
   owner = {d: -1 for d in declared}
   for i, (_sym, text) in enumerate(blocks):
     for d in DEF_RE.findall(text):
@@ -1137,7 +1148,9 @@ def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
   for i, (sym, text) in enumerate(blocks):
     # A name in a comment is not a use: what the block says about itself may
     # well name a block that comes after it.
-    body = re.sub(r';[^\n]*', '', DEF_RE.sub('', text))
+    text += ''.join(added[d] for d in DEF_RE.findall(text) if d in added)
+    body = DEPENDS_DIRECTIVE.sub('', DEF_RE.sub('', text))
+    body = re.sub(r';[^\n]*', '', body)
     for u in sorted(set(USE_RE.findall(body))):
       if any(u.startswith(p) for p in exempt):
         continue
@@ -1192,8 +1205,7 @@ def render(blocks, config):
   aggregates()
   head = ['\n'.join(l for e in aggregates().values() for l in e.lines())
           + '\n' + '\n'.join(l for e in read_embed_datatypes().values()
-                              for l in e.lines())
-          + ''.join('\n' + l for l in native_lines())]
+                              for l in e.lines())]
   said = head_lines(config, blocks)
   if said:
     head.append('\n'.join(said))
@@ -1457,15 +1469,21 @@ def native_names():
   return _NATIVE_NAMES
 
 
-def native_lines():
-  """What of the embedding each native names, as the model-smt stage reads it.
+# A native a block calls, under the name it has or as the operator it is.
+NATIVE_USE = re.compile(r'\$native_(?:apply_\d+ "([^"]+)"|([^\s()]+))')
 
-  What a block needs is worked out there from the names in it, and what a
-  native it calls needs is in the text of that native instead. See
-  DefsSelection.
-  """
-  return ['; $eoc-native %s %s' % (op, ' '.join(sorted(names)))
-          for op, names in sorted(native_names().items()) if names]
+
+def with_needs(text):
+  """A block with what the natives it calls name, as a directive to the
+  model-smt stage, which takes the blocks a block names and sees only the names
+  that are in it. See DefsFile::addBlock."""
+  body = re.sub(r';[^\n]*', '', text)
+  named = set().union(*(native_names().get(op or name, ())
+                        for op, name in NATIVE_USE.findall(body)))
+  if not named:
+    return text
+  head, rest = text.split('\n', 1)
+  return '%s\n(echo "eoc-needs %s")\n%s' % (head, ' '.join(sorted(named)), rest)
 
 
 def use_features(sets, without=()):

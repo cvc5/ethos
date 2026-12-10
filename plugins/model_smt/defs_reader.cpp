@@ -171,56 +171,21 @@ void namesOf(const std::string& form, std::set<std::string>& out)
 }
 
 /**
- * Every native that form applies by name, under the name it has where it is
- * written out: a block that says ($native_apply_1 "unpack_seq" s) calls
- * $native_unpack_seq, though namesOf does not see it.
+ * The cases of a program, i.e. the forms of the last form of its body, with
+ * the head of each rewritten from name to agg.
  */
-void nativesOf(const std::string& form, std::set<std::string>& out)
-{
-  const std::string apply = "$native_apply_";
-  for (size_t at = form.find(apply); at != std::string::npos;
-       at = form.find(apply, at + 1))
-  {
-    size_t s = form.find('"', at);
-    size_t e = s == std::string::npos ? s : form.find('"', s + 1);
-    if (e != std::string::npos)
-    {
-      out.insert("$native_" + form.substr(s + 1, e - s - 1));
-    }
-  }
-}
-
-/** The cases of a program, i.e. the forms of the last form of its body. */
-std::vector<std::string> programCases(const std::string& prog)
-{
-  std::vector<std::string> body = forms(prog.substr(1, prog.size() - 2));
-  if (body.empty())
-  {
-    return {};
-  }
-  const std::string& cl = body.back();
-  return forms(cl.substr(1, cl.size() - 2));
-}
-
-/** The names of what a case matches, i.e. of the first form of it. */
-std::set<std::string> matchedBy(const std::string& c)
-{
-  std::set<std::string> ret;
-  std::vector<std::string> parts = forms(c.substr(1, c.size() - 2));
-  if (!parts.empty())
-  {
-    namesOf(parts.front(), ret);
-  }
-  return ret;
-}
-
-/** The same, with the head of each rewritten from name to agg. */
 std::vector<std::string> casesOf(const std::string& prog,
                                  const std::string& name,
                                  const std::string& agg)
 {
+  std::vector<std::string> body = forms(prog.substr(1, prog.size() - 2));
   std::vector<std::string> ret;
-  for (const std::string& c : programCases(prog))
+  if (body.empty())
+  {
+    return ret;
+  }
+  const std::string& cl = body.back();
+  for (const std::string& c : forms(cl.substr(1, cl.size() - 2)))
   {
     std::string cs = c;
     size_t p = cs.find(name);
@@ -265,7 +230,6 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
   // names its block after the symbol instead, and is the embedding's own by
   // the datatype being so. See DefsBlock::d_own and DefsBlock::d_literal.
   const bool namedAfterConstant = embedDatatypeOf(sym) != nullptr;
-  bool declares = false;
   // What the cases the block gives an aggregate itself name, and what the
   // rest of it does, see DefsBlock::d_lastUses.
   std::set<std::string> lastUses, otherUses;
@@ -277,18 +241,21 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
       // A directive to a stage rather than something the model says. Most are
       // addressed elsewhere, e.g. one that leaves the symbol out of the
       // compilation altogether, see Desugar::echo; this one is addressed
-      // here. Either way it names nothing.
+      // here, as is what its natives name.
       if (f.find("\"eoc-keep ") != std::string::npos)
       {
         b.d_keep = true;
+      }
+      const size_t needs = f.find("\"eoc-needs ");
+      if (needs != std::string::npos)
+      {
+        namesOf(f.substr(needs + 1, f.rfind('"') - needs - 1), b.d_uses);
       }
       continue;
     }
     const std::string name = formName(f);
     namesOf(f, b.d_uses);
     namesOf(f, isAggregate(name) ? lastUses : otherUses);
-    declares = declares || kind.compare(0, 8, "declare-") == 0;
-    addNeeds(b, f);
     // A program of an aggregate's own name gives it cases rather than
     // defining it, see DefsBlock::d_last, so what calls the aggregate does
     // not need the block.
@@ -327,7 +294,6 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
     }
     classifyProgram(b, f, name);
   }
-  b.d_alias = b.d_builds != nullptr && !declares;
   for (const std::string& d : b.d_defs)
   {
     b.d_uses.erase(d);
@@ -344,37 +310,6 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
     d_owner[d] = d_blocks.size();
   }
   d_blocks.push_back(b);
-}
-
-void DefsFile::addNeeds(DefsBlock& b, const std::string& f) const
-{
-  if (formKind(f) != "program")
-  {
-    namesOf(f, b.d_needs);
-    nativesOf(f, b.d_needs);
-    return;
-  }
-  for (const std::string& c : programCases(f))
-  {
-    DefsCase dc;
-    for (const std::string& n : matchedBy(c))
-    {
-      const DefsEmbedDatatype* dt = embedDatatypeOf(n);
-      if (dt != nullptr && !dt->d_shape)
-      {
-        dc.d_matches.insert(n);
-      }
-    }
-    if (dc.d_matches.empty())
-    {
-      namesOf(c, b.d_needs);
-      nativesOf(c, b.d_needs);
-      continue;
-    }
-    namesOf(c, dc.d_uses);
-    nativesOf(c, dc.d_uses);
-    b.d_cases.push_back(dc);
-  }
 }
 
 bool DefsFile::isAggregate(const std::string& name) const
@@ -452,6 +387,16 @@ void DefsFile::classifyProgram(DefsBlock& b,
       return;
     }
   }
+  const std::string caseOf = "$eoc_case_";
+  if (name.compare(0, caseOf.size(), caseOf) == 0)
+  {
+    // A case of a program of another block, see DefsBlock::d_cases.
+    const std::string prog = name.substr(caseOf.size());
+    std::vector<std::string> cases = casesOf(f, name, prog);
+    std::vector<std::string>& out = b.d_cases[prog];
+    out.insert(out.end(), cases.begin(), cases.end());
+    return;
+  }
   const DefsAggregate* a = aggregateOf(name);
   if (a != nullptr)
   {
@@ -527,24 +472,6 @@ void DefsFile::readHead(const std::string& head)
       // well; one that says nothing more is the embedding's throughout.
       words >> dt.d_into;
       d_embedDatatypes.push_back(dt);
-    }
-    else if (kind == "$eoc-embed-shape")
-    {
-      std::string macro;
-      words >> macro;
-      for (DefsEmbedDatatype& dt : d_embedDatatypes)
-      {
-        dt.d_shape = dt.d_shape || dt.d_macro == macro;
-      }
-    }
-    else if (kind == "$eoc-native")
-    {
-      std::string op, name;
-      words >> op;
-      while (words >> name)
-      {
-        d_nativeNames["$native_" + op].insert(name);
-      }
     }
     else if (kind == "$eoc-exclude")
     {
@@ -625,199 +552,61 @@ bool DefsFile::read(const std::string& path)
   return !d_blocks.empty();
 }
 
-const std::set<std::string>& DefsFile::namedByNative(
-    const std::string& name) const
+std::set<std::string> DefsFile::externalUses(
+    const std::vector<const DefsBlock*>& blocks) const
 {
-  static const std::set<std::string> none;
-  std::map<std::string, std::set<std::string>>::const_iterator it =
-      d_nativeNames.find(name);
-  return it == d_nativeNames.end() ? none : it->second;
-}
-
-const DefsBlock* DefsFile::ownerOf(const std::string& name) const
-{
-  std::map<std::string, size_t>::const_iterator it = d_owner.find(name);
-  return it == d_owner.end() ? nullptr : &d_blocks[it->second];
-}
-
-DefsSelection::DefsSelection(const std::vector<const DefsFile*>& files,
-                             const std::set<std::string>& syms,
-                             const std::set<std::string>& names)
-    : d_files(files)
-{
-  std::vector<const DefsBlock*> todo;
-  // Take b, which by needs, or which is needed whatever a block says.
-  auto take = [&](const DefsBlock* b, const DefsBlock* by) {
-    if (b != nullptr && d_taken.insert(b).second)
-    {
-      d_neededBy[b] = by;
-      todo.push_back(b);
-    }
-  };
-  auto takeOwners = [&](const std::set<std::string>& uses,
-                        const DefsBlock* by) {
-    for (const std::string& u : uses)
-    {
-      take(ownerOf(u), by);
-      // and what it names where it is a native, which is in no block
-      for (const DefsFile* f : d_files)
-      {
-        for (const std::string& n : f->namedByNative(u))
-        {
-          take(ownerOf(n), by);
-        }
-      }
-    }
-  };
-  for (const DefsFile* f : d_files)
+  std::set<std::string> ret;
+  for (const DefsBlock* b : blocks)
   {
-    for (const DefsBlock& b : f->getBlocks())
+    for (const std::string& u : b->d_uses)
     {
-      if (b.d_keep || syms.count(b.d_sym) != 0)
+      if (d_owner.find(u) == d_owner.end())
       {
-        take(&b, nullptr);
+        ret.insert(u);
       }
     }
   }
-  takeOwners(names, nullptr);
-  // The cases that match something not taken so far, which may be later, each
-  // with the block it is of.
-  std::vector<std::pair<const DefsCase*, const DefsBlock*>> waiting;
+  return ret;
+}
+
+std::vector<const DefsBlock*> DefsFile::select(
+    const std::set<std::string>& syms, const std::set<std::string>& names) const
+{
+  std::set<size_t> keep;
+  std::vector<size_t> todo;
+  for (size_t i = 0, n = d_blocks.size(); i < n; i++)
+  {
+    bool wanted = d_blocks[i].d_keep || syms.count(d_blocks[i].d_sym) != 0;
+    for (std::set<std::string>::const_iterator it = names.begin();
+         !wanted && it != names.end();
+         ++it)
+    {
+      wanted = d_blocks[i].d_defs.count(*it) != 0;
+    }
+    if (wanted)
+    {
+      keep.insert(i);
+      todo.push_back(i);
+    }
+  }
+  // what a block kept above names, and what that names in turn
   while (!todo.empty())
   {
-    while (!todo.empty())
+    size_t i = todo.back();
+    todo.pop_back();
+    for (const std::string& u : d_blocks[i].d_uses)
     {
-      const DefsBlock* b = todo.back();
-      todo.pop_back();
-      takeOwners(b->d_needs, b);
-      for (const DefsCase& c : b->d_cases)
+      std::map<std::string, size_t>::const_iterator it = d_owner.find(u);
+      if (it != d_owner.end() && keep.insert(it->second).second)
       {
-        waiting.emplace_back(&c, b);
-      }
-    }
-    std::vector<std::pair<const DefsCase*, const DefsBlock*>> still;
-    for (const std::pair<const DefsCase*, const DefsBlock*>& c : waiting)
-    {
-      if (applies(c.first->d_matches))
-      {
-        takeOwners(c.first->d_uses, c.second);
-      }
-      else
-      {
-        still.push_back(c);
-      }
-    }
-    waiting.swap(still);
-  }
-  for (const DefsFile* f : d_files)
-  {
-    for (const DefsBlock& b : f->getBlocks())
-    {
-      if (d_taken.count(&b) != 0)
-      {
-        d_blocks.push_back(&b);
+        todo.push_back(it->second);
       }
     }
   }
-}
-
-const DefsBlock* DefsSelection::ownerOf(const std::string& name) const
-{
-  for (const DefsFile* f : d_files)
+  std::vector<const DefsBlock*> ret;
+  for (size_t i : keep)
   {
-    if (const DefsBlock* b = f->ownerOf(name))
-    {
-      return b;
-    }
-  }
-  return nullptr;
-}
-
-const DefsBlock* DefsSelection::firstNeeding(const DefsBlock* b) const
-{
-  for (std::map<const DefsBlock*, const DefsBlock*>::const_iterator it =
-           d_neededBy.find(b);
-       it != d_neededBy.end() && it->second != nullptr;
-       it = d_neededBy.find(b))
-  {
-    b = it->second;
-  }
-  return b;
-}
-
-bool DefsSelection::takes(const std::string& name) const
-{
-  const DefsBlock* b = ownerOf(name);
-  return b != nullptr && d_taken.count(b) != 0;
-}
-
-bool DefsSelection::available(const std::string& name) const
-{
-  const DefsBlock* b = ownerOf(name);
-  if (b == nullptr || d_taken.count(b) != 0)
-  {
-    // one of the template's, or one of a block that is taken
-    return true;
-  }
-  // What stands for another is there where what it stands for is, whichever
-  // of the two names brought that in.
-  return b->d_alias && applies(b->d_uses);
-}
-
-bool DefsSelection::applies(const std::set<std::string>& names) const
-{
-  return std::all_of(names.begin(), names.end(), [this](const std::string& n) {
-    return available(n);
-  });
-}
-
-std::string DefsSelection::prune(const std::string& form) const
-{
-  auto stays = [this](const std::string& c) {
-    std::set<std::string> matches;
-    for (const std::string& n : matchedBy(c))
-    {
-      for (const DefsFile* f : d_files)
-      {
-        const DefsEmbedDatatype* dt = f->embedDatatypeOf(n);
-        if (dt != nullptr && !dt->d_shape)
-        {
-          matches.insert(n);
-        }
-      }
-    }
-    return applies(matches);
-  };
-  if (formKind(form) != "program")
-  {
-    return form.compare(0, 2, "((") != 0 || stays(form) ? form : "";
-  }
-  const std::vector<std::string> cases = programCases(form);
-  if (cases.empty())
-  {
-    // the declaration of a program that is defined further on
-    return form;
-  }
-  std::string ret = form;
-  bool some = false;
-  for (const std::string& c : cases)
-  {
-    if (stays(c))
-    {
-      some = true;
-      continue;
-    }
-    size_t at = ret.find(c);
-    Assert(at != std::string::npos);
-    // with the space before it, so that no blank line is left
-    size_t from = ret.find_last_not_of(" \t\n", at - 1) + 1;
-    ret.erase(from, at + c.size() - from);
-  }
-  if (!some)
-  {
-    EO_FATAL() << "ModelSmt: every case of " << formName(form)
-               << " matches a type or a value that the input does not use; it "
-                  "needs a case for what is left";
+    ret.push_back(&d_blocks[i]);
   }
   return ret;
 }
@@ -826,8 +615,32 @@ std::set<std::string> namesIn(const std::string& text)
 {
   std::set<std::string> ret;
   namesOf(text, ret);
-  nativesOf(text, ret);
   return ret;
+}
+
+std::string addCases(const std::string& prog,
+                     const std::vector<const DefsBlock*>& blocks)
+{
+  const std::string name = formName(prog);
+  std::string added;
+  for (const DefsBlock* b : blocks)
+  {
+    std::map<std::string, std::vector<std::string>>::const_iterator it =
+        b->d_cases.find(name);
+    if (it != b->d_cases.end())
+    {
+      for (const std::string& c : it->second)
+      {
+        added += c + "\n  ";
+      }
+    }
+  }
+  if (added.empty())
+  {
+    return prog;
+  }
+  const std::string first = casesOf(prog, name, name).front();
+  return std::string(prog).insert(prog.find(first), added);
 }
 
 std::vector<const DefsBlock*> orderByDeclarations(
@@ -842,19 +655,28 @@ std::vector<const DefsBlock*> orderByDeclarations(
       owner[d] = b;
     }
   }
+  // What the blocks that add a case to a program of each use, which has to
+  // stand before it as what it uses itself does, see DefsBlock::d_cases.
+  std::map<const DefsBlock*, std::set<std::string>> addedUses;
+  for (const DefsBlock* b : blocks)
+  {
+    for (const std::pair<const std::string, std::vector<std::string>>& c :
+         b->d_cases)
+    {
+      std::map<std::string, const DefsBlock*>::const_iterator it =
+          owner.find(c.first);
+      if (it != owner.end())
+      {
+        addedUses[it->second].insert(b->d_uses.begin(), b->d_uses.end());
+      }
+    }
+  }
   std::set<std::string> declared(declarations.begin(), declarations.end());
   std::vector<const DefsBlock*> ordered;
   std::set<const DefsBlock*> placed;
   std::function<void(const DefsBlock*)> placeDependencies =
       [&](const DefsBlock* b) {
-        for (const std::string& u : b->d_uses)
-        {
-          // What only cases written after every block name need not stand
-          // before this one, see DefsBlock::d_lastUses.
-          if (b->d_lastUses.count(u) != 0)
-          {
-            continue;
-          }
+        auto place = [&](const std::string& u) {
           std::map<std::string, const DefsBlock*>::const_iterator it =
               owner.find(u);
           if (it != owner.end() && declared.count(it->second->d_sym) == 0
@@ -863,6 +685,19 @@ std::vector<const DefsBlock*> orderByDeclarations(
             placeDependencies(it->second);
             ordered.push_back(it->second);
           }
+        };
+        for (const std::string& u : b->d_uses)
+        {
+          // What only cases written after every block name need not stand
+          // before this one, see DefsBlock::d_lastUses.
+          if (b->d_lastUses.count(u) == 0)
+          {
+            place(u);
+          }
+        }
+        for (const std::string& u : addedUses[b])
+        {
+          place(u);
         }
       };
   for (const std::string& declaration : declarations)

@@ -15,7 +15,7 @@ left out, a proof that declares a datatype is one the checker does not accept.
 
 A theory is not a feature, and no file of the compiler names one. What there is
 of a theory is the symbols, the types and the values its semantics defines, and
-a run takes those that the calculus reaches, see DefsSelection in
+a run takes those that the calculus reaches, see DefsFile::select in
 plugins/model_smt/defs_reader.h.
 
 Nothing in a semantics file belongs to a feature: what is there of datatypes is

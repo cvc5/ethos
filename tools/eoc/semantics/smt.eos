@@ -137,6 +137,12 @@
 ;   :inhabited whether it has a value at all, read off the type alone -- it
 ;             has, if it says nothing
 ;
+; A program below may answer for one type apart from the rest, as equality does
+; for regular languages. The type gives it that case, as :adds-case (binder...)
+; <application> <return>, and the program tries it before its own. What a program
+; names is there wherever the program is, so a calculus with equality and no
+; regular languages is one whose equality says nothing of them.
+;
 ; They stand here rather than in the section of their theory because everything
 ; below is written over them, and because the datatypes, the functions and the
 ; types the embedding keeps for itself are the rest of the same four programs,
@@ -156,7 +162,14 @@
 ; it is well-founded nowhere; the empty language is what stands for its value.
 (define-sort RegLan ()
   :wf "false"
-  :default (smt.re "re.none"))
+  :default (smt.re "re.none")
+  ; It is the type of a term all the same.
+  :adds-case () ($smtx_type_wf RegLan) "true"
+  ; Two of them are equal when they accept the same language, which is what the
+  ; native decides.
+  :adds-case ((r1 SmtRegLan) (r2 SmtRegLan))
+    ($smtx_model_eval_= (smt.re r1) (smt.re r2))
+    (smt.bool ("re_ext_eq" r1 r2)))
 
 ; A bit-vector is built over its width rather than over a type. It has one
 ; value when that width is zero, and finitely many at any width.
@@ -368,13 +381,24 @@
 ; have infinitely many values and is not well founded.
 (define-sort FunType (Ti Te)
   :wf "false"
-  :default ($vsm_Fun ("default_fun_id") Ti Te))
+  :default ($vsm_Fun ("default_fun_id") Ti Te)
+  ; A term may be of it where what it takes and what it gives both are types of
+  ; a term.
+  :adds-case ((T SmtType) (U SmtType))
+    ($smtx_type_wf (FunType T U))
+    ("and" ($smtx_type_wf_component T) ($smtx_type_wf U))
+  :adds-case ((T SmtType) (U SmtType) (V SmtType))
+    ($smtx_typeof_apply (FunType T U) V)
+    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
 
 ; The type of a partially applied datatype constructor, which is not a first
 ; class type.
 (define-sort DtcAppType (Ti Te)
   :wf "false"
-  :inhabited "false")
+  :inhabited "false"
+  :adds-case ((T SmtType) (U SmtType) (V SmtType))
+    ($smtx_typeof_apply (DtcAppType T U) V)
+    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
 
 ;-----------------------------------------------------------------------------
 (section "The datatypes a value is built over")
@@ -475,16 +499,13 @@
   )
 )
 
-(program $smtx_typeof_apply ((T SmtType) (U SmtType) (V SmtType))
+; What applying a term of one type to one of another is of. A type that may be
+; applied says so itself, see FunType and DtcAppType above.
+(program $smtx_typeof_apply ((T SmtType) (U SmtType))
   :keep
   :signature (SmtType SmtType) SmtType
   (
-  ; only allowed to apply funs and datatype constructors
-  (($smtx_typeof_apply (FunType T U) V)
-    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
-  (($smtx_typeof_apply (DtcAppType T U) V)
-    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
-  (($smtx_typeof_apply T U)               none)
+  (($smtx_typeof_apply T U) none)
   )
 )
 
@@ -496,16 +517,12 @@
   )
 )
 
-; Whether a type is well founded where it stands at the top of a term: a
-; regular language is allowed there and nowhere else, and a function type is
-; when what it takes and what it gives both are.
-(program $smtx_type_wf ((T SmtType) (U SmtType))
+; Whether a type is well founded where it stands at the top of a term. A type
+; that is there and nowhere else says so itself, see RegLan and FunType above.
+(program $smtx_type_wf ((T SmtType))
   :keep
   :signature (SmtType) <bool>
   (
-  (($smtx_type_wf RegLan) "true")
-  (($smtx_type_wf (FunType T U))
-    ("and" ($smtx_type_wf_component T) ($smtx_type_wf U)))
   (($smtx_type_wf T) ($smtx_type_wf_component T))
   )
 )
@@ -1094,12 +1111,10 @@ decreasing_by
 ; Equality insists on valueness and then reduces to an equality over the values
 ; of the embedding, so it holds for every type, including the functions and the
 ; uninterpreted sorts whose values no term denotes. Regular expressions are the
-; exception: two of them are equal when they accept the same language, which is
-; what the native decides.
+; exception, which the type RegLan says.
 (define-symbol = (x y)
   :keep
   :typeof ($smtx_typeof_= x y)
-  :eval ((smt.re r1) (smt.re r2)) (smt.bool ("re_ext_eq" r1 r2))
   :eval (v1 v2) (smt.bool ("veq" v1 v2)))
 
 (define-symbol not (x)

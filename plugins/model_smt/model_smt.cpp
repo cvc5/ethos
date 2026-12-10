@@ -9,6 +9,7 @@
 
 #include "model_smt.h"
 
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -127,7 +128,7 @@ void ModelSmt::loadDefs()
     }
   }
   // The blocks the input needs are the ones of a symbol it declares, together
-  // with the ones those name, see DefsSelection.
+  // with the ones those name, see DefsFile::select.
   std::set<std::string> syms;
   for (const std::pair<std::string, Expr>& d : d_declSeen)
   {
@@ -167,13 +168,57 @@ void ModelSmt::loadDefs()
       names.insert(l.d_macro);
     }
   }
-  const DefsSelection selection({&d_smtDefs, &d_inputDefs}, syms, names);
-  const std::vector<const DefsBlock*>& blocks = selection.getBlocks();
+  // The transformation of a symbol names the constructor of what it denotes,
+  // which is a block of the other file, so what the one needs of the other is
+  // taken as well.
+  auto select = [this](const std::set<std::string>& ofSyms,
+                       std::set<std::string> ofNames) {
+    std::vector<const DefsBlock*> in = d_inputDefs.select(ofSyms, ofNames);
+    const std::set<std::string> uses = d_inputDefs.externalUses(in);
+    ofNames.insert(uses.begin(), uses.end());
+    std::vector<const DefsBlock*> ret = d_smtDefs.select(ofSyms, ofNames);
+    ret.insert(ret.end(), in.begin(), in.end());
+    return ret;
+  };
+  const std::vector<const DefsBlock*> blocks = select(syms, names);
   for (const Literal& l : literals)
   {
-    if (selection.takes(l.d_macro))
+    for (const DefsBlock* b : blocks)
     {
-      d_literalCases << "  " << l.d_case << std::endl;
+      if (b->d_defs.count(l.d_macro) != 0)
+      {
+        d_literalCases << "  " << l.d_case << std::endl;
+      }
+    }
+  }
+  // None of them can name what the template has only with a feature that the
+  // calculus goes without. What brought one in is a symbol of the input, so
+  // that is what the message is about.
+  const std::map<std::string, std::string> excluded =
+      excludedNames("plugins/model_smt/model_smt.eo");
+  for (const DefsBlock* b : blocks)
+  {
+    for (const std::string& u : b->d_uses)
+    {
+      std::map<std::string, std::string>::const_iterator it = excluded.find(u);
+      if (it == excluded.end())
+      {
+        continue;
+      }
+      auto taken = [b](const std::vector<const DefsBlock*>& of) {
+        return std::find(of.begin(), of.end(), b) != of.end();
+      };
+      std::string sym = b->d_sym;
+      std::set<std::string>::const_iterator by = syms.begin();
+      while (by != syms.end() && !taken(select({*by}, {})))
+      {
+        ++by;
+      }
+      if (by != syms.end() && !taken(select({}, names)))
+      {
+        sym = *by;
+      }
+      reportExcluded(it->second, "The semantics of " + sym + " needs " + u);
     }
   }
   // A program has to be defined before it is called, which the order of the
@@ -199,54 +244,23 @@ void ModelSmt::loadDefs()
   {
     d_spliced.insert(a.d_into);
   }
-  // One form of a block, without the cases that match what is not taken. What
-  // is left of it can name nothing that the template has only with a feature
-  // that the calculus goes without.
-  const std::map<std::string, std::string> excluded =
-      excludedNames("plugins/model_smt/model_smt.eo");
-  auto said = [&](const DefsBlock* b, const std::string& form) {
-    const std::string ret = selection.prune(form);
-    if (!excluded.empty())
-    {
-      for (const std::string& n : namesIn(ret))
-      {
-        std::map<std::string, std::string>::const_iterator it =
-            excluded.find(n);
-        if (it != excluded.end())
-        {
-          reportExcluded(it->second,
-                         "The semantics of " + selection.firstNeeding(b)->d_sym
-                             + " needs " + n);
-        }
-      }
-    }
-    return ret;
-  };
   // What a block says about the model, at the markers it is to be written at.
-  auto emitAt = [this, &said](const DefsBlock* b) {
+  auto emitAt = [this](const DefsBlock* b) {
     for (const std::pair<const std::string, std::vector<std::string>>& at :
          b->d_at)
     {
-      for (const std::string& form : at.second)
+      for (const std::string& l : at.second)
       {
-        const std::string l = said(b, form);
-        if (!l.empty())
-        {
-          d_at[at.first] << (d_spliced.count(at.first) != 0 ? "  " : "") << l
-                         << std::endl;
-        }
+        d_at[at.first] << (d_spliced.count(at.first) != 0 ? "  " : "") << l
+                       << std::endl;
       }
     }
     for (const std::pair<const std::string, std::vector<std::string>>& at :
          b->d_last)
     {
-      for (const std::string& form : at.second)
+      for (const std::string& l : at.second)
       {
-        const std::string l = said(b, form);
-        if (!l.empty())
-        {
-          d_last[at.first] << "  " << l << std::endl;
-        }
+        d_last[at.first] << "  " << l << std::endl;
       }
     }
   };
@@ -313,15 +327,15 @@ void ModelSmt::loadDefs()
   {
     for (const std::string& f : b->d_helperProgs)
     {
-      d_helperProgs << said(b, f) << std::endl;
+      d_helperProgs << addCases(f, blocks) << std::endl;
     }
     for (const std::string& f : b->d_canonicalAux)
     {
-      d_smtCanonicalAux << said(b, f) << std::endl;
+      d_smtCanonicalAux << addCases(f, blocks) << std::endl;
     }
     for (const std::string& f : b->d_eoAux)
     {
-      d_eoToSmtAux << said(b, f) << std::endl;
+      d_eoToSmtAux << addCases(f, blocks) << std::endl;
     }
   }
   // A calculus that keeps no datatype name for itself says nothing of them.

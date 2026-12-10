@@ -1341,6 +1341,67 @@ def substitute(node, env):
 # A program of the embedding
 # -----------------------------------------------------------------------------
 
+# The attribute by which an entry gives a program of the set a case that is the
+# entry's own, and what the program holding such a case is called, which is
+# this before the name of the program it is a case of. See Symbol._added.
+ADDS_CASE = 'adds-case'
+CASE_OF = '$eoc_case_'
+
+
+def merged_params(who, params):
+  """The parameters of a program, each declared once.
+
+  Two cases may take a name apart the same way: the parameters of a program are
+  of the program, not of a case of it.
+  """
+  seen = {}
+  for p in params:
+    v = p[1:].split()[0]
+    if seen.setdefault(v, p) != p:
+      die('%s: %s is declared as %s and as %s' % (who, v, seen[v], p))
+  return list(seen.values())
+
+
+def surface(t):
+  """The types of the embedding as a set names them, SmtTerm for $smt_Term."""
+  return re.sub(r'\$smt_(\w)', lambda m: 'Smt' + m.group(1).upper(), t)
+
+
+def program_signatures(blocks):
+  """What each program of a set that cases may be added to takes and gives: one
+  written out, and the one a symbol evaluates by."""
+  out = {}
+  for b in blocks:
+    for e in b.entries():
+      if isinstance(e, Program):
+        out[e.name] = e.sig.raw, e.ret.raw
+        continue
+      for a in e.decls.aggregates.values():
+        if a.helper is not None and e.has(a.helper_attr):
+          takes = ' '.join([surface(a.helper_arg)] * len(e.params))
+          out[a.helper_of(e)] = '(%s)' % takes, surface(a.helper_gives)
+  return out
+
+
+def added_cases(blocks, signatures):
+  """The cases the entries of a set add to its programs, as (entry, binders),
+  by the program each is a case of."""
+  out = {}
+  for b in blocks:
+    for e in b.entries():
+      for binders, app, _ in e.get(ADDS_CASE, ()):
+        if (app.head() is None or binders.kind != 'list'
+            or any(len(p.items or ()) != 2 for p in binders.items)):
+          die('%s: :%s is written ((name type)...) <application> <return>'
+              % (e.name, ADDS_CASE))
+        name = app.head().val
+        if name not in signatures:
+          die('%s: :%s is a case of a program of the set, and %s is none'
+              % (e.name, ADDS_CASE, name))
+        out.setdefault(name, []).append((e, binders))
+  return out
+
+
 class Program(Entry):
   """One program of the embedding, i.e. a block a symbol's cases name.
 
@@ -1421,7 +1482,14 @@ class Program(Entry):
           'that matches more than one symbol is given by the symbol it is '
           'about, as :%s (binder...) <pattern> <return>'
           % (self.name, self.name, fallback_attr(key)))
-    parts = ['program', self.name, declared_type(self.node.items[2], self, ctx),
+    # What the cases other entries add to it bind is declared by it too, since
+    # that is where they are spliced.
+    params = declared_type(self.node.items[2], self, ctx)
+    own = [declared_type(p, self, ctx) for p in self.node.items[2].items]
+    added = merged_params(self.name, own + ctx.added_params(self.name))
+    if len(added) > len(own):
+      params = '(%s)' % ' '.join(added)
+    parts = ['program', self.name, params,
              ':signature', declared_type(self.sig, self, ctx),
              declared_type(self.ret, self, ctx),
              self.cases.laid_out([self.case(c, ctx)
@@ -1627,6 +1695,8 @@ class Symbol(Entry):
       if agg.stage == stage:
         out.extend(self._fallback(agg, ctx, f)
                    for f in self.get(fallback_attr(key), ()))
+    if model:
+      out.extend(self._added(ctx, c) for c in self.get(ADDS_CASE, ()))
     if not out:
       # What it says may reach a file other than the definitions one -- the
       # Lean text of a method does, and so does what it says to a stage other
@@ -1728,18 +1798,44 @@ class Symbol(Entry):
           % (self.name, fallback_attr(agg.key)))
     # What a case of the aggregate is given beside its subject, the model of an
     # evaluation, is declared and matched here too.
-    # It is read as a program of the set is, so the types the aggregate is
-    # declared over are named as a set names them, SmtTerm for $smt_Term.
-    def surface(t):
-      return re.sub(r'\$smt_(\w)', lambda m: 'Smt' + m.group(1).upper(), t)
     context = ''.join('(%s %s) ' % (v, surface(t)) for v, t in agg.context)
     given_ctx = ''.join('%s ' % v for v, _ in agg.context)
-    text = ('(program %s (%s%s)\n  :signature %s %s\n  (\n  ((%s %s%s)\n    %s)\n  )\n)'
-            % (agg.program, context, binders.raw[1:-1], surface(agg.takes),
-               surface(agg.gives), agg.program, given_ctx, pat.raw, body.raw))
+    return self._one_case(
+        ctx, agg.program, '(%s%s)' % (context, binders.raw[1:-1]),
+        surface(agg.takes), surface(agg.gives),
+        '(%s %s%s)' % (agg.program, given_ctx, pat.raw), body)
+
+  def _one_case(self, ctx, name, params, takes, gives, app, body):
+    """A program of one case, read as a program of the set is and so written in
+    the names a set uses."""
+    text = ('(program %s %s\n  :signature %s %s\n  (\n  (%s\n    %s)\n  )\n)'
+            % (name, params, takes, gives, app, body.raw))
     prog = parse_program(Reader(text, self.name).read_all()[0][1], self.name, {})
     prog.fallback = True
     return prog.render(ctx)
+
+  # -- a case of a program that is the entry's own -----------------------------
+
+  def _added(self, ctx, given):
+    """A case the entry gives a program of the set, e.g. when two regular
+    languages are equal, which the type of them says.
+
+    It is written `:adds-case (binder...) <application> <return>`, and is there
+    exactly when the entry is. That is what it is for: what a program names
+    comes along wherever the program is, so a case about one type has to be the
+    type's if a calculus without the type is to have the program. The stage
+    writes it before the cases the program has, which are what is left, and the
+    program declares what it binds.
+
+    It compiles to a program named CASE_OF and the name of the program, holding
+    the one case, see DefsBlock::d_cases.
+    """
+    binders, app, body = given
+    name = app.head().val
+    takes, gives = ctx.signatures[name]
+    return self._one_case(
+        ctx, CASE_OF + name, binders.raw, takes, gives,
+        app.laid_out([CASE_OF + name] + [i.raw for i in app.items[1:]]), body)
 
   # -- the program written over what the arguments evaluate to ----------------
 
