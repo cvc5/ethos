@@ -72,10 +72,10 @@ size_t formEnd(const std::string& text, size_t i)
   return std::string::npos;
 }
 
-/** The top-level forms of text, in order. */
-std::vector<std::string> forms(const std::string& text)
+/** Where each top-level form of text begins and how long it is, in order. */
+std::vector<std::pair<size_t, size_t>> formSpans(const std::string& text)
 {
-  std::vector<std::string> ret;
+  std::vector<std::pair<size_t, size_t>> ret;
   for (size_t i = 0, n = text.size(); i < n; i++)
   {
     if (text[i] == ';')
@@ -92,9 +92,20 @@ std::vector<std::string> forms(const std::string& text)
       {
         return ret;
       }
-      ret.push_back(text.substr(i, e - i));
+      ret.emplace_back(i, e - i);
       i = e - 1;
     }
+  }
+  return ret;
+}
+
+/** The top-level forms of text, in order. */
+std::vector<std::string> forms(const std::string& text)
+{
+  std::vector<std::string> ret;
+  for (const std::pair<size_t, size_t>& s : formSpans(text))
+  {
+    ret.push_back(text.substr(s.first, s.second));
   }
   return ret;
 }
@@ -258,7 +269,7 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
       const size_t needs = f.find("\"eoc-needs ");
       if (needs != std::string::npos)
       {
-        namesOf(f.substr(needs + 1, f.rfind('"') - needs - 1), b.d_uses);
+        namesOf(f.substr(needs + 1, f.rfind('"') - needs - 1), b.d_needs);
       }
       continue;
     }
@@ -297,6 +308,7 @@ void DefsFile::addBlock(const std::string& sym, const std::string& text)
     }
     classifyProgram(b, f, name);
   }
+  b.d_uses.insert(b.d_needs.begin(), b.d_needs.end());
   for (const std::string& d : b.d_defs)
   {
     b.d_uses.erase(d);
@@ -383,6 +395,7 @@ void DefsFile::classifyProgram(DefsBlock& b,
     out.insert(out.end(), cases.begin(), cases.end());
     return;
   }
+  b.d_ordered.insert(name);
   if (name.size() > 10
       && name.compare(name.size() - 10, 10, "_canonical") == 0)
   {
@@ -399,6 +412,7 @@ void DefsFile::classifyProgram(DefsBlock& b,
     if (!fwd.empty())
     {
       b.d_at[h->d_forward].push_back(fwd);
+      b.d_ordered.erase(name);
     }
     return;
   }
@@ -624,10 +638,17 @@ std::string addCases(const std::string& prog,
   {
     return prog;
   }
-  // They are put right before its first case, so the indentation that the first
-  // of them comes with goes after the last instead.
-  const size_t first = prog.find(casesOf(prog, name, name).front());
-  return std::string(prog).insert(first, given.substr(2) + "  ");
+  // They go at the opening of the list of its cases, which is the last form of
+  // it, so ahead of any it has itself.
+  const std::vector<std::pair<size_t, size_t>> body =
+      formSpans(prog.substr(1, prog.size() - 2));
+  if (body.empty())
+  {
+    EO_FATAL() << "DefsFile: a case is given to " << name
+               << ", which has no list of cases";
+  }
+  return std::string(prog).insert(body.back().first + 2,
+                                  "\n" + given.substr(0, given.size() - 1));
 }
 
 std::vector<const DefsBlock*> orderByDeclarations(
@@ -642,8 +663,10 @@ std::vector<const DefsBlock*> orderByDeclarations(
       owner[d] = b;
     }
   }
-  // What the blocks that give a case to a program of each use, which has to
-  // stand before it as what it uses itself does, see DefsBlock::d_cases.
+  // What the cases given to a program of each block name. They are written in
+  // that program, so what they call has to stand before it, see
+  // DefsBlock::d_cases. It is what those cases name and not what the block
+  // giving them does: what that block gives another program may call this one.
   std::map<const DefsBlock*, std::set<std::string>> givenUses;
   for (const DefsBlock* b : blocks)
   {
@@ -654,50 +677,57 @@ std::vector<const DefsBlock*> orderByDeclarations(
           owner.find(c.first);
       if (it != owner.end())
       {
-        givenUses[it->second].insert(b->d_uses.begin(), b->d_uses.end());
+        std::set<std::string>& uses = givenUses[it->second];
+        uses.insert(b->d_needs.begin(), b->d_needs.end());
+        for (const std::string& cs : c.second)
+        {
+          namesOf(cs, uses);
+        }
       }
     }
   }
   std::set<std::string> declared(declarations.begin(), declarations.end());
   std::vector<const DefsBlock*> ordered;
   std::set<const DefsBlock*> placed;
-  std::function<void(const DefsBlock*)> placeDependencies =
-      [&](const DefsBlock* b) {
-        auto place = [&](const std::string& u) {
-          std::map<std::string, const DefsBlock*>::const_iterator it =
-              owner.find(u);
-          if (it != owner.end() && declared.count(it->second->d_sym) == 0
-              && placed.insert(it->second).second)
-          {
-            placeDependencies(it->second);
-            ordered.push_back(it->second);
-          }
-        };
-        for (const std::string& u : b->d_uses)
-        {
-          // What only cases written elsewhere name need not stand before
-          // this one, see DefsBlock::d_caseUses.
-          if (b->d_caseUses.count(u) == 0)
-          {
-            place(u);
-          }
-        }
-        for (const std::string& u : givenUses[b])
-        {
-          place(u);
-        }
-      };
+  // Put b after what it depends on, unless it has been placed already.
+  std::function<void(const DefsBlock*)> place = [&](const DefsBlock* b) {
+    if (!placed.insert(b).second)
+    {
+      return;
+    }
+    for (const std::string& u : b->d_uses)
+    {
+      // What only cases written elsewhere name need not stand before this
+      // one, see DefsBlock::d_caseUses.
+      std::map<std::string, const DefsBlock*>::const_iterator it =
+          owner.find(u);
+      if (it != owner.end() && b->d_caseUses.count(u) == 0
+          && declared.count(it->second->d_sym) == 0)
+      {
+        place(it->second);
+      }
+    }
+    for (const std::string& u : givenUses[b])
+    {
+      // The program may be one of a symbol the input declares, e.g. of the
+      // type that gives the case, and later than this one.
+      std::map<std::string, const DefsBlock*>::const_iterator it =
+          owner.find(u);
+      if (it != owner.end() && it->second->d_ordered.count(u) != 0)
+      {
+        place(it->second);
+      }
+    }
+    ordered.push_back(b);
+  };
   for (const std::string& declaration : declarations)
   {
     for (const DefsBlock* b : blocks)
     {
-      if (b->d_sym != declaration || placed.count(b) != 0)
+      if (b->d_sym == declaration)
       {
-        continue;
+        place(b);
       }
-      placeDependencies(b);
-      placed.insert(b);
-      ordered.push_back(b);
     }
   }
   for (const DefsBlock* b : blocks)

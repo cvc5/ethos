@@ -41,7 +41,9 @@ semantics of their own, so they are also compiled whole, see WHOLE_RUNS; no
 other signature here is one the semantics covers entirely, and `lean --all`
 over one stops at the first symbol the semantics says nothing about.
 
-What the compiler has to refuse is checked by what it says, see REFUSED.
+What the compiler has to refuse is checked by what it says, see REFUSED, and
+what it has to take whatever the order of a signature by its taking it, see
+GIVEN.
 """
 
 import argparse
@@ -130,7 +132,8 @@ REACHED = {
 # What the compiler has to refuse: a signature, its semantics, what that says
 # beside, and what the error has to say. A calculus without datatypes declares
 # none and means nothing by one, and a name the desugar stage writes a
-# definition of is not the signature's to define.
+# definition of is not the signature's to define, even one it then excludes: the
+# rule would call the definition of that stage.
 REFUSED = (
     ('(declare-datatypes ((L 0)) (((nl) (cns (hd Bool) (tl L)))))\n'
      '(declare-rule r ((F Bool)) :premises (F) :conclusion F)\n',
@@ -144,7 +147,51 @@ REFUSED = (
      '  ((($eo_list_nth F) F)))\n'
      '(declare-rule r ((F Bool)) :premises (F)'
      ' :conclusion ($eo_list_nth F))\n',
-     PROPOSITIONAL, '', 'the signature defines $eo_list_nth'))
+     PROPOSITIONAL, '', 'the signature defines $eo_list_nth'),
+    ('(echo "eoc-exclude method $eo_eq")\n'
+     '(program $eo_eq ((F Bool) (G Bool))\n'
+     '  :signature (Bool Bool) Bool\n'
+     '  ((($eo_eq F G) true)))\n'
+     '(declare-rule r ((F Bool) (G Bool)) :premises (F G)'
+     ' :requires ((($eo_eq F G) true)) :conclusion F)\n',
+     PROPOSITIONAL, '', 'the signature defines $eo_eq'))
+
+# A type that gives two programs a case each, one of which has none of its own,
+# and what is put beside PROPOSITIONAL to say so. The case of the second calls
+# a program that calls the first, so that one goes between the two, whether it
+# stands in the block of the type or in its own. The signature declares the
+# type after the symbol that calls the second, so its order is not the one the
+# programs need.
+GIVEN = (
+    '(declare-const p (-> Bool Bool))\n'
+    '(declare-const T Type)\n'
+    '(declare-rule r ((F Bool)) :premises ((p F)) :conclusion F)\n')
+GIVEN_SEMANTICS = """
+(program $eo_to_smt_first ((U SmtType))
+  :signature (SmtType) SmtTerm
+  ()
+)
+%s
+(define-symbol T ()
+  :type Bool
+  :case () ($eo_to_smt_first Bool) true
+  :case () ($eo_to_smt_second Bool) ($eo_to_smt_between Bool))
+(program $eo_to_smt_between ((U SmtType))
+  :signature (SmtType) SmtTerm
+  (
+  (($eo_to_smt_between U) ($eo_to_smt_first U))
+  )
+)
+(section "What calls them")
+(program $eo_to_smt_second ((U SmtType))
+  :signature (SmtType) SmtTerm
+  (
+  (($eo_to_smt_second U) ($eo_to_smt_first U))
+  )
+)
+(define-symbol p (x)
+  :term (and x ($eo_to_smt_second Bool)))
+"""
 
 
 # What the driver calls each of them, where that is not the name above: the
@@ -187,27 +234,46 @@ def run(what, extra, signature, target, semantics, build_dir, out_dir, cvc5):
     sys.exit(1)
 
 
+def compiled(text, semantics, more, build_dir):
+  """Compile a signature given as its text to Lean, under a semantics and what
+  is said beside it: whether that finished, and what it said."""
+  with tempfile.TemporaryDirectory() as temp:
+    signature = os.path.join(temp, 'given.eo')
+    given = os.path.join(temp, 'given.eos')
+    with open(signature, 'w', encoding='utf-8') as fh:
+      fh.write(text)
+    shutil.copyfile(semantics, given)
+    with open(given, 'a', encoding='utf-8') as fh:
+      fh.write(more)
+    done = subprocess.run(
+        [sys.executable, DRIVER, 'lean', '--build-dir', build_dir,
+         '--final-out-dir', os.path.join(temp, 'out'), '--no-build',
+         '--skip-cvc5', '--semantics', given, '--all', signature],
+        cwd=ROOT, capture_output=True, text=True)
+    return (done.returncode == 0,
+            ' '.join((done.stdout + done.stderr).split()))
+
+
 def refused(build_dir):
   """What of REFUSED the compiler took, or refused saying something else."""
   wrong = []
-  with tempfile.TemporaryDirectory() as temp:
-    signature = os.path.join(temp, 'refused.eo')
-    given = os.path.join(temp, 'refused.eos')
-    for text, semantics, more, message in REFUSED:
-      with open(signature, 'w', encoding='utf-8') as fh:
-        fh.write(text)
-      shutil.copyfile(semantics, given)
-      with open(given, 'a', encoding='utf-8') as fh:
-        fh.write(more)
-      done = subprocess.run(
-          [sys.executable, DRIVER, 'lean', '--build-dir', build_dir,
-           '--final-out-dir', os.path.join(temp, 'out'), '--no-build',
-           '--skip-cvc5', '--semantics', given, '--all', signature],
-          cwd=ROOT, capture_output=True, text=True)
-      said = ' '.join((done.stdout + done.stderr).split())
-      if done.returncode == 0 or message not in said:
-        wrong.append((message, 'was accepted' if done.returncode == 0
-                      else 'was refused saying something else'))
+  for text, semantics, more, message in REFUSED:
+    taken, said = compiled(text, semantics, more, build_dir)
+    if taken or message not in said:
+      wrong.append((message, 'was accepted' if taken
+                    else 'was refused saying something else'))
+  return wrong
+
+
+def misordered(build_dir):
+  """What the compiler says of GIVEN, where it does not take it."""
+  wrong = []
+  for where, mark in (('the block of the type', '; -- T'),
+                      ('a block of its own', '')):
+    taken, said = compiled(GIVEN, PROPOSITIONAL, GIVEN_SEMANTICS % mark,
+                           build_dir)
+    if not taken:
+      wrong.append((where, said[-300:]))
   return wrong
 
 
@@ -390,7 +456,11 @@ def main():
   wrong = refused(build_dir)
   for message, what in wrong:
     report.error('what has to be refused with "%s" %s' % (message, what))
-  if wrong:
+  order = misordered(build_dir)
+  for where, said in order:
+    report.error('a case that calls a program in %s was refused: %s'
+                 % (where, said))
+  if wrong or order:
     return 1
   if a.update:
     write_expected(found)

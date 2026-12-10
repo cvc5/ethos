@@ -111,6 +111,13 @@ struct DefsBlock
    * is what says.
    */
   std::set<std::string> d_uses;
+  /** What the natives it calls name, see d_uses. */
+  std::set<std::string> d_needs;
+  /**
+   * Those of d_defs that have to be written before whatever calls them, i.e.
+   * the programs but for those that are forward declared, see DefsHelper.
+   */
+  std::set<std::string> d_ordered;
   /**
    * Those of d_uses that only d_cases names. Those cases are written in the
    * program each is of, so it is there that what they name has to stand
@@ -312,7 +319,8 @@ std::string addCases(const std::string& prog,
 /**
  * Order blocks by the input declaration order. Before each declared block,
  * recursively place any dependency block whose symbol is not itself declared.
- * What a case given to a program of a block names is a dependency of it too.
+ * What a case given to a program of a block calls is placed before it as well,
+ * whether or not the symbol of its block is declared.
  */
 std::vector<const DefsBlock*> orderByDeclarations(
     const std::vector<const DefsBlock*>& blocks,

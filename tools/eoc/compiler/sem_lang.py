@@ -889,11 +889,12 @@ def counts(blocks):
         out['programs'] += 1
         continue
       out[e.decls.noun + 's'] += 1
-      for a in ('exclude', 'lean', 'args'):
+      for a in ('lean', 'args'):
         if e.has(a):
           out[a] += 1
       if e.has('keep'):
         out['keep'] += 1
+  out['exclude'] = len(excludes(blocks))
   return out
 
 

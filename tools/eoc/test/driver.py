@@ -224,6 +224,19 @@ class Features(unittest.TestCase):
                          "(define-feature datatype :exclude)\n"
                          + self.shipped()))
 
+    def test_an_excluded_feature_is_no_symbol_left_out(self):
+        # It is counted as the feature it is.
+        def said_of(more):
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "input.eos"
+                path.write_text(
+                    (EOC / "test" / "propositional.eos").read_text() + more)
+                [(config, _)] = self.compiler.compile_all([(str(path), False)])
+            return self.compiler.summary(config)
+        self.assertEqual(said_of(""), "3 symbols, 1 feature")
+        self.assertEqual(said_of("(define-symbol and () :exclude)\n"),
+                         "4 symbols, 1 feature; 1 left out")
+
     def test_a_type_may_be_another_under_a_second_name(self):
         # It is a macro over what it stands for, and no constant of its own.
         text = self.compile()

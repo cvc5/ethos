@@ -134,6 +134,9 @@ class Desugar : public StdPlugin
   /**
    * Refuse a signature that defines a name the templates of this stage define
    * too, which would otherwise surface as an error about a generated file.
+   * One the signature excludes is refused all the same: nothing is written for
+   * it, so what still calls it would call the definition of the template,
+   * which may mean something else.
    */
   void checkNameCollisions() const;
   /**
