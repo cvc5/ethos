@@ -117,14 +117,14 @@ LEAN_ALL_DEPS = (
     # trims nothing away for the second to be kept from.
     f"{LEAN_INPUT_DEPS[0]} $eot_UConst $eot_USort "
     "$smtx_typeof $smtx_typeof_value $smtx_value_canonical "
-    "$smtx_type_default $smtx_map_lookup $emb_UOp"
+    "$smtx_type_default $emb_UOp"
 )
 
 LEAN_SINGLE_DEPS = (
     f"{LEAN_DEPS} "
     f"{' '.join(LEAN_INPUT_DEPS)} $eot_UConst $eot_USort "
     "$smtx_model_eval_apply $smtx_typeof $smtx_typeof_value "
-    "$smtx_value_canonical $smtx_type_default $smtx_map_lookup $emb_UOp"
+    "$smtx_value_canonical $smtx_type_default $emb_UOp"
 )
 
 
@@ -664,6 +664,15 @@ class Pipeline:
         return ['(echo "trim-defs-cmd (depends %s)")\n' % " ".join(w[1:])
                 for w in self.defs_head() if w[0] == "$eoc-depends"]
 
+    def lean_deps(self, deps: str) -> str:
+        """What a trimmed signature keeps for the Lean and the Rust: `deps`, and
+        the programs the natives name in their own text, e.g. the lookup in a
+        map. The head of the definitions says those, and one that a calculus
+        does not have is nothing to keep."""
+        named = {n for w in self.defs_head() if w[0] == "$eoc-native"
+                 for n in w[2:] if n.startswith("$smtx_")}
+        return " ".join([deps, *sorted(named.difference(deps.split()))])
+
     def desugar(
         self,
         input_name: str,
@@ -936,7 +945,7 @@ class Pipeline:
                 input_name,
                 init_desugar,
                 use_vc_plugin=False,
-                deps=LEAN_ALL_DEPS,
+                deps=self.lean_deps(LEAN_ALL_DEPS),
                 plugin_label="lean-meta",
             )
             report.stage(2, 4, "model-smt", final_defs)
@@ -963,7 +972,7 @@ class Pipeline:
             self.binary_path_arg(init_trim),
             init_desugar,
             use_vc_plugin=False,
-            deps=LEAN_SINGLE_DEPS,
+            deps=self.lean_deps(LEAN_SINGLE_DEPS),
             plugin_label="lean-meta",
         )
         report.stage(3, 6, "model-smt", vcm_defs)
@@ -1000,7 +1009,7 @@ class Pipeline:
         stem = self.stage_name(input_name)
         structural = self.stage_out_dir / f"rust-{stem}-desugar.eo"
         self.desugar(input_name, structural, use_vc_plugin=False,
-                     deps=LEAN_ALL_DEPS, plugin_label="rust-meta")
+                     deps=self.lean_deps(LEAN_ALL_DEPS), plugin_label="rust-meta")
         final_defs = structural
         if self.defs_file is not None:
             final_defs = self.stage_out_dir / f"rust-{stem}-final.eo"

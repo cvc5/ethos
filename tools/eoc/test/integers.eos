@@ -1,0 +1,7 @@
+; The semantics of integers.eo. What the model says of a literal is in the
+; SMT-LIB semantics, so nothing here speaks of one.
+(section "Integers")
+
+(define-symbol Bool () :type Bool)
+(define-symbol Int () :type Int)
+(define-symbol = (x y))

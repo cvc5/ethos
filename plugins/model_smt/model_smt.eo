@@ -104,15 +104,6 @@
 ; native the way a literal is but built by the embedding itself.
 (define $sm_true () ($sm_Boolean $native_true))
 (define $sm_false () ($sm_Boolean $native_false))
-; $begin arithmetic
-(define $sm_z_zero () ($sm_Numeral $native_z_zero))
-(define $sm_z_one () ($sm_Numeral $native_z_one))
-(define $sm_q_zero () ($sm_Rational $native_q_zero))
-; $end arithmetic
-; $begin bitvectors
-(define $sm_binary_bit_false () ($sm_Binary $native_z_one $native_z_zero))
-(define $sm_binary_bit_true () ($sm_Binary $native_z_one $native_z_one))
-; $end bitvectors
 
 ; An application of a Eunoia term
 (declare-parameterized-const $emb_sm.Apply
@@ -176,21 +167,6 @@
 ; the embedding's own: the types it keeps for the terms it builds itself, and
 ; the two spelt out of the ones above.
 ;$SMT_TYPE_CONSTRUCTORS$
-
-; $begin arrays
-; The Array type (for terms), which is the map its values are of. It and the
-; String below are one of the types above under a second name rather than
-; types of their own, and stand here rather than in a set because a bare name
-; at type level is $tsm_X whichever signature writes it: an input that names an
-; array is written against this, and a macro would carry only across the files
-; of the one set that declared it.
-(define $tsm_Array ((Ti $smt_Type) (Te $smt_Type)) ($emb_tsm.Map Ti Te))
-; $end arrays
-
-; $begin strings
-; The String, type a sequence of chars
-(define $tsm_String () ($tsm_Seq $tsm_Char))
-; $end strings
 
 ; $begin datatypes
 ; A datatype is a type containing (1) its name, and (2) its structure.
@@ -290,19 +266,6 @@
 ; The values the embedding names, each of one it is given above.
 (define $vsm_true () ($vsm_Boolean $native_true))
 (define $vsm_false () ($vsm_Boolean $native_false))
-; $begin arithmetic
-(define $vsm_z_zero () ($vsm_Numeral $native_z_zero))
-(define $vsm_z_one () ($vsm_Numeral $native_z_one))
-(define $vsm_r_zero () ($vsm_Real $native_r_zero))
-; $end arithmetic
-; $begin bitvectors
-(define $vsm_binary_empty () ($vsm_Binary $native_z_zero $native_z_zero))
-(define $vsm_binary_bit_false () ($vsm_Binary $native_z_one $native_z_zero))
-(define $vsm_binary_bit_true () ($vsm_Binary $native_z_one $native_z_one))
-; $end bitvectors
-; $begin strings
-(define $vsm_string_empty () ($vsm_Seq ($ssm_empty $tsm_Char)))
-; $end strings
 
 ; The two programs over an applied value, which stand with the constructors
 ; they are written over rather than with the rest of the helpers.
@@ -668,16 +631,8 @@
   :signature (T) $smt_Term
   (
   (($eo_to_smt ($eot_bool b))        ($sm_Boolean b))
-  ; $begin arithmetic
-  (($eo_to_smt ($eot_numeral n))     ($sm_Numeral n))
-  (($eo_to_smt ($eot_rational r))    ($sm_Rational r))
-  ; $end arithmetic
-  ; $begin strings
-  (($eo_to_smt ($eot_string s))      ($sm_String s))
-  ; $end strings
-  ; $begin bitvectors
-  (($eo_to_smt ($eot_binary w n))    ($sm_Binary w n))
-  ; $end bitvectors
+  ; the literals the target has, see ModelSmt::loadDefs
+;$EO_TO_SMT_LITERAL_CASES$
   (($eo_to_smt ($eot_Var ($eot_string s) T))
                                      ($sm_Var s ($eo_to_smt_type T)))
   ; $begin datatypes

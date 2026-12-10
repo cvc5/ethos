@@ -177,16 +177,6 @@ class Features(unittest.TestCase):
     def shipped():
         return (EOC / "semantics" / "smt.eos").read_text()
 
-    def closure(self, feature):
-        """The feature and all that is written over it."""
-        out = {feature}
-        while True:
-            more = {f for f, what in self.features.FEATURES.items()
-                    if out & set(what.needs)} - out
-            if not more:
-                return out
-            out |= more
-
     def refused(self, message, run):
         """That `run` stops with an error holding `message`."""
         err = io.StringIO()
@@ -211,16 +201,13 @@ class Features(unittest.TestCase):
         # What is left names nothing of what is left out: the compiler reports
         # a name that no file writes.
         for feature in self.features.FEATURES:
-            without = self.closure(feature)
-            with self.subTest(without=sorted(without)):
-                text = self.compile(without=without)
-                for f in self.features.FEATURES:
-                    said = f"; $eoc-exclude feature {f}\n" in text
-                    self.assertEqual(said, f in without)
+            with self.subTest(without=feature):
+                text = self.compile(without=[feature])
+                self.assertIn(f"; $eoc-exclude feature {feature}\n", text)
         self.assertNotIn("$eoc-exclude feature", self.compile())
 
-    def test_a_feature_another_needs_is_an_error(self):
-        self.refused("arrays is excluded but",
+    def test_a_theory_is_no_feature(self):
+        self.refused("there is no feature called arrays;",
                      lambda: self.compile(without=["arrays"]))
 
     def test_an_unknown_feature_is_an_error(self):
@@ -228,6 +215,27 @@ class Features(unittest.TestCase):
                      lambda: self.compile(
                          "(define-feature datatype :exclude)\n"
                          + self.shipped()))
+
+    def test_a_type_may_be_another_under_a_second_name(self):
+        # It is a macro over what it stands for, and no constant of its own.
+        text = self.compile()
+        self.assertIn("(define $tsm_Array ((x1 $smt_Type) (x2 $smt_Type)) "
+                      "($tsm_Map x1 x2))", text)
+        self.assertIn("(define $tsm_String () ($tsm_Seq $tsm_Char))", text)
+        self.assertNotIn("$emb_tsm.Array", text)
+        self.refused("a type that says :alias is the type it names",
+                     lambda: self.compile(
+                         self.shipped() + "(define-sort Text ()\n"
+                         "  :alias (Seq Char) :wf \"true\")\n"))
+
+    def test_what_a_native_names_is_said(self):
+        # A native is text of a backend, so what it builds is in no block.
+        text = self.compile()
+        self.assertIn("; $eoc-native pack_seq $ssm_cons $ssm_empty\n", text)
+        said = [l for l in text.split("\n")
+                if l.startswith("; $eoc-native eval_map_diff ")]
+        self.assertEqual(len(said), 1)
+        self.assertIn(" $smtx_map_lookup ", said[0])
 
     def test_a_symbol_may_say_what_applying_it_is(self):
         # The cases of a fallback stand after every symbol's and before the

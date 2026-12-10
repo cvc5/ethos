@@ -130,7 +130,6 @@
   :own-into  $SMT_VALUE_CONSTRUCTORS$
   :ordered)
 
-; $begin strings
 ; A regular language, which a RegLan value holds. Its base elements are
 ; values, so the constructors that hold one say SmtValue and the rest are of
 ; the datatype itself.
@@ -139,9 +138,7 @@
   :macro     $rsm_
   :own-into  $SMT_VALUE_CONSTRUCTORS$
   :ordered)
-; $end strings
 
-; $begin arrays
 ; A map, which is what an array and a set both are: entries in the order
 ; $native_vcmp gives, none of them repeating the default.
 (declare-embed-datatype SmtMap
@@ -149,16 +146,13 @@
   :macro     $msm_
   :own-into  $SMT_VALUE_CONSTRUCTORS$
   :ordered)
-; $end arrays
 
-; $begin strings
 ; A sequence, which is what a string is.
 (declare-embed-datatype SmtSeq
   :cons      $emb_ssm.
   :macro     $ssm_
   :own-into  $SMT_VALUE_CONSTRUCTORS$
   :ordered)
-; $end strings
 
 ; $begin datatypes
 ; The three a datatype declaration is built from: the arguments of one

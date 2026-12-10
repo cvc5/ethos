@@ -84,8 +84,26 @@ struct DefsEmbedDatatype
    * plugins/model_smt/model_smt.eos.
    */
   std::string d_into;
+  /**
+   * Whether it is a shape a value is built over, e.g. a sequence, rather than
+   * the terms, the types or the values themselves. The constructors of a shape
+   * are taken together, see DefsSelection.
+   */
+  bool d_shape = false;
   /** Whether the embedding builds every constructor of it. */
   bool own() const { return d_into.empty(); }
+};
+
+/**
+ * One case of a program that matches a constructor of the embedding, as far as
+ * taking blocks is concerned, see DefsSelection.
+ */
+struct DefsCase
+{
+  /** The types, values and terms its pattern is built of. */
+  std::set<std::string> d_matches;
+  /** Every name it uses, in its pattern or in what it returns. */
+  std::set<std::string> d_uses;
 };
 
 /**
@@ -108,6 +126,19 @@ struct DefsBlock
   /** The names it uses that it does not define. */
   std::set<std::string> d_uses;
   /**
+   * Those of them it cannot do without, i.e. all but what only a case that
+   * matches a constructor names, together with the natives it calls. See
+   * DefsSelection.
+   */
+  std::set<std::string> d_needs;
+  /** Its cases that match a constructor of the embedding. */
+  std::vector<DefsCase> d_cases;
+  /**
+   * Whether it declares no constant of its own, but a macro over those of
+   * others, which is what a type that says :alias compiles to.
+   */
+  bool d_alias = false;
+  /**
    * Those of d_uses that only the cases of d_last name. Those cases are
    * written after every block's, so what they name is placed where the rest
    * of the input places it rather than ahead of this block, and the cases of
@@ -121,7 +152,7 @@ struct DefsBlock
    * embedding's own rather than any one calculus's -- ite and =, which the
    * hand-written proofs about the generated Lean are written over -- and a
    * calculus trimmed to a handful of rules would otherwise leave one out.
-   * See DefsFile::select.
+   * See DefsSelection.
    */
   bool d_keep = false;
   /**
@@ -194,7 +225,7 @@ struct DefsBlock
  * A definitions file, i.e. a signature written directly in the deep embedding.
  * Reading one gives the blocks it holds and says which block defines what, so
  * that the blocks a signature needs can be taken and the rest left, see
- * DefsFile::select.
+ * DefsSelection.
  */
 class DefsFile
 {
@@ -229,27 +260,24 @@ class DefsFile
   }
   /** The programs written over values it declares, see DefsHelper. */
   const std::vector<DefsHelper>& getHelpers() const { return d_helpers; }
+  /** The block that defines name, or nullptr. */
+  const DefsBlock* ownerOf(const std::string& name) const;
   /**
-   * The blocks whose symbol is in syms or that said `eoc-keep`, together with
-   * every block those depend on, in the order the file gives them. A block
-   * depends on the one that defines a name it uses, e.g. the value of div is
-   * the value of div_total away from zero, so keeping div keeps div_total. A
-   * block that defines one of names is kept as well, which is how a block of
-   * another file is answered: the transformation of - names the constructor
-   * of uneg, which the SMT-LIB file is what defines.
+   * What of the embedding the native called name names in its own text, which
+   * the head says as `; $eoc-native <op> <name>...`. A native is text of a
+   * backend, so what it builds is in no block.
    */
-  std::vector<const DefsBlock*> select(
-      const std::set<std::string>& syms,
-      const std::set<std::string>& names = {}) const;
-  /** The names the blocks use that no block of this file defines. */
-  std::set<std::string> externalUses(
-      const std::vector<const DefsBlock*>& blocks) const;
+  const std::set<std::string>& namedByNative(const std::string& name) const;
+  /** The datatype a name is a constructor of, or nullptr. */
+  const DefsEmbedDatatype* embedDatatypeOf(const std::string& name) const;
   /** The blocks, in the order the file gives them. */
   const std::vector<DefsBlock>& getBlocks() const { return d_blocks; }
 
  private:
   /** Read one block from text, having already taken its symbol. */
   void addBlock(const std::string& sym, const std::string& text);
+  /** Add what one form of a block cannot do without, see DefsBlock::d_needs. */
+  void addNeeds(DefsBlock& b, const std::string& f) const;
   /** Read what the head of the file declares, i.e. everything above the
    * first block. */
   void readHead(const std::string& head);
@@ -270,8 +298,6 @@ class DefsFile
    * than as a program is classified by too, since neither is a constructor of
    * any family.
    */
-  /** The datatype a name is a constructor of, or nullptr. */
-  const DefsEmbedDatatype* embedDatatypeOf(const std::string& name) const;
   void classifyProgram(DefsBlock& b,
                        const std::string& f,
                        const std::string& name);
@@ -282,11 +308,72 @@ class DefsFile
   std::vector<DefsEmbedDatatype> d_embedDatatypes;
   /** The same, for the programs written over values. */
   std::vector<DefsHelper> d_helpers;
+  /** See namedByNative. */
+  std::map<std::string, std::set<std::string>> d_nativeNames;
   /** See getExcludedFeatures. */
   std::set<std::string> d_excludedFeatures;
   /** The block that defines each name. */
   std::map<std::string, size_t> d_owner;
 };
+
+/**
+ * The blocks of the definitions files that a signature needs.
+ *
+ * A block is needed where its symbol is one the signature declares, where it
+ * says `eoc-keep`, and where what is needed names something it defines: the
+ * value of div is the value of div_total away from zero, so div needs
+ * div_total, and the transformation of - in the file of the input names the
+ * constructor of uneg, which the SMT-LIB file defines.
+ *
+ * Matching on a type or on a value is not needing it. A case that matches a
+ * regular language is taken where something else of the signature brings in
+ * the regular languages; where nothing does there is no value the case could
+ * match, and it is left out, see prune. So equality, which says of two regular
+ * languages that they are equal when they accept the same words, does not
+ * bring them into a calculus that only has Booleans, and no theory is in what
+ * is written for a calculus that does not use it.
+ *
+ * The constructors of a shape, e.g. the two a sequence is built of, are the
+ * exception: matching one needs it, so that they stand together, since a
+ * native may build any of them.
+ */
+class DefsSelection
+{
+ public:
+  /**
+   * Take what is needed by syms, the symbols the signature declares, and by
+   * names, which is whatever else names a definition of the files.
+   */
+  DefsSelection(const std::vector<const DefsFile*>& files,
+                const std::set<std::string>& syms,
+                const std::set<std::string>& names);
+  /** The blocks taken, file by file and in the order each gives them. */
+  const std::vector<const DefsBlock*>& getBlocks() const { return d_blocks; }
+  /** Whether the block that defines name is taken. */
+  bool takes(const std::string& name) const;
+  /**
+   * A program or a case of a block that is taken, without the cases that match
+   * something that is not. The text of a case that goes is empty.
+   */
+  std::string prune(const std::string& form) const;
+
+ private:
+  /** The block that defines name in one of the files, or nullptr. */
+  const DefsBlock* ownerOf(const std::string& name) const;
+  /** Whether a value or a type built by name can exist, see prune. */
+  bool available(const std::string& name) const;
+  /** Whether a case matching names can ever apply. */
+  bool applies(const std::set<std::string>& names) const;
+  const std::vector<const DefsFile*> d_files;
+  std::set<const DefsBlock*> d_taken;
+  std::vector<const DefsBlock*> d_blocks;
+};
+
+/**
+ * Every dollar-prefixed name that text uses, outside its comments, and every
+ * native it calls.
+ */
+std::set<std::string> namesIn(const std::string& text);
 
 /**
  * Order blocks by the input declaration order. Before each declared block,

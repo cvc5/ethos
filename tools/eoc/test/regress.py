@@ -34,12 +34,12 @@ moves them, and rightly: a run that means to change the model is a run that
 means to change these. Say so with --update, and what the diff of expected.txt
 then shows is how much of the output that change reached.
 
-Four signatures are compiled, each for one rule, and what each wrote stands
+Five signatures are compiled, each for one rule, and what each wrote stands
 under a directory of its own so that they do not write over one another; see
-INPUTS for what each is there for. The last is covered entirely by semantics of
-its own, so it is also compiled whole, see WHOLE_RUNS; no other signature here
-is one the semantics covers entirely, and `lean --all` over one stops at the
-first symbol the semantics says nothing about.
+INPUTS for what each is there for. The last two are covered entirely by
+semantics of their own, so they are also compiled whole, see WHOLE_RUNS; no
+other signature here is one the semantics covers entirely, and `lean --all`
+over one stops at the first symbol the semantics says nothing about.
 
 What the compiler has to refuse is checked by what it says, see REFUSED.
 """
@@ -67,6 +67,7 @@ EXPECTED = os.path.join(HERE, 'expected.txt')
 # own.
 SEMANTICS = os.path.join(HERE, 'semantics.eos')
 PROPOSITIONAL = os.path.join(HERE, 'propositional.eos')
+INTEGERS = os.path.join(HERE, 'integers.eos')
 
 # The signatures a run compiles, the rule each is compiled for and the
 # semantics. One rule of one signature is what the trimming leaves the stages
@@ -86,16 +87,21 @@ PROPOSITIONAL = os.path.join(HERE, 'propositional.eos')
 # its native layer says (z_max_code_point in plugins/desugar/natives.eos)
 # rather than to the value it has when the signature is compiled.
 #
-# The fourth is a propositional calculus, whose semantics leaves out every
-# feature of the embedding, the datatypes among them; the others leave out
-# none. A template that names what a feature writes outside the region of that
-# feature is what it finds.
+# The fourth is a propositional calculus, whose semantics leaves out the
+# datatypes, which is every feature there is; the others leave out none. A
+# template that names what a feature writes outside the region of that feature
+# is what it finds.
+#
+# The fifth has the type of the integers and their literals, and no symbol over
+# them, so a literal is all there is to say that it needs them. See REACHED for
+# what these two say together.
 INPUTS = ((os.path.join(ROOT, 'tests', 'Booleans-rules.eo'), 'and_intro',
            SEMANTICS),
           (os.path.join(HERE, 'nary-nil.eo'), 'str_concat_lprefix', SEMANTICS),
           (os.path.join(HERE, 'max-code-point.eo'), 'str_code_point_inv',
            SEMANTICS),
-          (os.path.join(HERE, 'propositional.eo'), 'or_elim', PROPOSITIONAL))
+          (os.path.join(HERE, 'propositional.eo'), 'or_elim', PROPOSITIONAL),
+          (os.path.join(HERE, 'integers.eo'), 'int_refl', INTEGERS))
 
 # What a run does: the subcommand, the arguments it takes after the ones they
 # share, and whether it is compiled for one rule or for the whole signature.
@@ -107,7 +113,19 @@ RUNS = (('vc', (), True),
 # The runs over the whole of a signature, which only one whose semantics covers
 # it entirely can be given.
 WHOLE_RUNS = (('lean', ('--all',)), ('rust', ()))
-WHOLE = frozenset(('propositional',))
+WHOLE = frozenset(('propositional', 'integers'))
+
+# The types and the values that the Lean of a whole signature has, which are
+# the ones of the embedding itself and of the theories the signature uses, and
+# of no other theory. The digests say it too, though not so that a theory that
+# came in where it is not used would be seen in their diff.
+REACHED = {
+    'propositional': {
+        'SmtType': 'None Bool USort FunType',
+        'SmtValue': 'NotValue Boolean Fun UValue'},
+    'integers': {
+        'SmtType': 'None Bool Int Datatype TypeRef USort FunType DtcAppType',
+        'SmtValue': 'NotValue Boolean Numeral Fun UValue DtCons Apply'}}
 
 # What the compiler has to refuse: a signature, its semantics, and what the
 # error has to say. A calculus without datatypes declares none, and a name the
@@ -190,19 +208,15 @@ def undefined(out_dir):
   Lean is not run here, and a digest says nothing of a file that names what was
   trimmed away. Every name of these families is a definition, written by the
   pipeline or by a template of it, so one that is used is defined in the same
-  output. It is told
-  by the text: a definition is what follows one of the keywords, and a comment
-  is no use of a name.
+  output. So is a constructor of a type of the embedding. It is told by the
+  text: a definition is what follows one of the keywords, and a comment is no
+  use of a name.
   """
   bad = []
-  for path, _dirs, files in os.walk(out_dir):
+  for path, _dirs, _files in os.walk(out_dir):
     if os.path.basename(path) != 'lean':
       continue
-    text = ''
-    for f in sorted(files):
-      if f.endswith('.lean'):
-        with open(os.path.join(path, f), encoding='utf-8') as fh:
-          text += re.sub(r'--.*', '', re.sub(r'(?s)/-.*?-/', '', fh.read()))
+    text = lean_text(path)
     family = r'((?:native_|__smtx_|__eo_(?:to_smt|prog_|typeof))\w*)'
     used = set(re.findall(r'(?<![\w.])' + family, text))
     defined = set(re.findall(
@@ -210,7 +224,42 @@ def undefined(out_dir):
         + family, text))
     defined.update(re.findall(r'"' + family + r'"', text))
     defined.update(re.findall(r'`\(' + family, text))
+    built = {t + '.' + c for t, cs in constructors(text).items() for c in cs}
+    spaces = set(re.findall(r'(?m)^namespace (\S+)', text))
+    used |= {t + '.' + c for t, c in re.findall(
+        r'(?<![\w.])(Smt[A-Z]\w*)\.([A-Za-z_]\w*)', text) if t not in spaces}
+    defined |= built
     bad.extend((path, name) for name in sorted(used - defined))
+  return bad
+
+
+def lean_text(path):
+  """The Lean that one output directory holds, without its comments."""
+  text = ''
+  for f in sorted(os.listdir(path)):
+    if f.endswith('.lean'):
+      with open(os.path.join(path, f), encoding='utf-8') as fh:
+        text += re.sub(r'--.*', '', re.sub(r'(?s)/-.*?-/', '', fh.read()))
+  return text
+
+
+def constructors(text):
+  """The constructors of each type of the embedding that Lean declares."""
+  return {m[1]: re.findall(r'(?m)^  \| (\S+)', m[2])
+          for m in re.finditer(r'(?ms)^inductive (Smt[A-Z]\w*) .*?where\n'
+                               r'(.*?)^\s*$', text)}
+
+
+def unreached(out_dir):
+  """Where a whole signature has other types or values than REACHED says."""
+  bad = []
+  for name, want in REACHED.items():
+    path = os.path.join(out_dir, name, 'whole', 'lean')
+    found = constructors(lean_text(path))
+    for t, cs in want.items():
+      if found.get(t) != cs.split():
+        bad.append('the Lean of %s has the %s constructors "%s", where it '
+                   'uses "%s"' % (name, t, ' '.join(found.get(t, ())), cs))
   return bad
 
 
@@ -319,12 +368,15 @@ def main():
               os.path.join(where, 'whole'), cvc5)
     found = digests(out_dir)
     missing = [(os.path.relpath(p, out_dir), n) for p, n in undefined(out_dir)]
+    extra = unreached(out_dir)
   finally:
     if not keep:
       subprocess.run(['rm', '-rf', out_dir], check=False)
   for where, name in missing:
     report.error('%s uses %s, which nothing there defines' % (where, name))
-  if missing:
+  for said in extra:
+    report.error(said)
+  if missing or extra:
     return 1
   wrong = refused(build_dir)
   for message, what in wrong:

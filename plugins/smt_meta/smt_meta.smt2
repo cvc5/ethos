@@ -16,10 +16,8 @@ $NATIVE_DEFS$
 ;   considered.
 ;   We require a mutually recursive datatype, since these are
 ;   inter-dependent.
-; $begin strings
 ; regular language values are the builtin SMT-LIB sort
 (define-sort SmtRegLan () RegLan)
-; $end strings
 ; an identifier of a value the model is free to choose, which the sets of
 ; identifiers below are of and the values of the datatypes below hold
 (define-sort ModelId () Real)
@@ -29,14 +27,7 @@ $NATIVE_DEFS$
    ; $begin datatypes
    (DatatypeDecl 0) (Datatype 0) (DatatypeCons 0)
    ; $end datatypes
-   (vsm.Value 0)
-   ; $begin arrays
-   (msm.Map 0)
-   ; $end arrays
-   ; $begin strings
-   (ssm.Seq 0)
-   ; $end strings
-   (sm.Term 0) (tsm.Type 0)
+   (vsm.Value 0) (msm.Map 0) (ssm.Seq 0) (sm.Term 0) (tsm.Type 0)
    ; $begin datatypes
    (SmtDatatypeDecl 0) (SmtDatatype 0) (SmtDatatypeCons 0)
    ; $end datatypes
@@ -62,16 +53,12 @@ $SM_EO_TERM_DECL$
   (
 $SM_VALUE_DECL$
   )
-  ; $begin arrays
   (
 $SM_MAP_DECL$
   )
-  ; $end arrays
-  ; $begin strings
   (
 $SM_SEQ_DECL$
   )
-  ; $end strings
   (
 $SM_TERM_DECL$
   )

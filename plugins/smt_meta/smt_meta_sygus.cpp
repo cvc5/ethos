@@ -55,13 +55,8 @@ void SmtMetaSygus::initializeGrammars()
       << "re.all re.none (str.to_re G_String) (re.union G_RegLan G_RegLan)";
   tmp = allocateGrammar("G_Int_C", "Int");
   tmp->d_rules << "1 (+ G_Int_C 1)";
-  if (hasFeature("arithmetic"))
-  {
-    // The other sorts are SMT-LIB's or the template's, but Rat is a native of
-    // the literal Rational, so it is declared only where that is.
-    tmp = allocateGrammar("G_Rat", "Rat");
-    tmp->d_rules << "0.0 (/ G_Int_C G_Int_C) (- (/ G_Int_C G_Int_C))";
-  }
+  tmp = allocateGrammar("G_Rat", "Rat");
+  tmp->d_rules << "0.0 (/ G_Int_C G_Int_C) (- (/ G_Int_C G_Int_C))";
   tmp = allocateGrammar("G_String", "String");
   tmp->d_rules << "\"\" (str.++ G_String \"A\") (str.++ G_String \"B\")";
   tmp = allocateGrammar("G_Nat", "Nat");
@@ -448,8 +443,33 @@ void SmtMetaSygus::printGrammar(const std::string& name,
   SygusGrammar* sggt = getGrammarFor(gt);
   std::stringstream body;
   body << "  (G_Start eo.Term (" << sggt->d_gname << "))" << std::endl;
+  // Only the non-terminals that the start symbol reaches are written. The sort
+  // of another may be one the input does not have, e.g. Rat is declared only
+  // where the input has rationals.
+  std::set<std::string> reached{sggt->d_gname};
+  std::vector<std::string> todo{sggt->d_gname};
+  while (!todo.empty())
+  {
+    const std::string rules = d_grammar[todo.back()].d_rules.str();
+    todo.pop_back();
+    for (size_t i = rules.find_first_not_of("() "); i != std::string::npos;)
+    {
+      size_t j = rules.find_first_of("() ", i);
+      const std::string word = rules.substr(i, j - i);
+      if (d_grammar.find(word) != d_grammar.end()
+          && reached.insert(word).second)
+      {
+        todo.push_back(word);
+      }
+      i = rules.find_first_not_of("() ", j);
+    }
+  }
   for (const std::string& gn : d_glist)
   {
+    if (reached.count(gn) == 0)
+    {
+      continue;
+    }
     SygusGrammar& g = d_grammar[gn];
     os << " (" << g.d_gname << " " << g.d_typeName << ")";
     body << "  (" << g.d_gname << " " << g.d_typeName << " (";

@@ -606,6 +606,11 @@ AGGREGATE_MANIFEST = """\
 ; written over values that the cases of an aggregate hand their work to,
 ; together with where they are declared ahead of it.
 ;
+; A $eoc-embed-shape line names a family of constructors that are taken
+; together, and a $eoc-native line what of the embedding the text of one native
+; names. The two are for working out which blocks an input needs, see
+; DefsSelection.
+;
 ; Compiled from plugins/model_smt/model_smt.eos, which is where an aggregate
 ; is to be changed or added. See DefsFile::read.
 ;
@@ -773,10 +778,21 @@ class EmbedDatatype:
     """The type a constructor of it returns, which is the datatype itself."""
     return smt_type(self.name)
 
+  @property
+  def shape(self):
+    """Whether it is a shape a value is built over rather than one of the
+    three levels, i.e. the terms, the types and the values.
+
+    The constructors of a shape are taken together: the operations over one are
+    natives, which build them where no set says so. See DefsSelection.
+    """
+    return self.name not in ('SmtTerm', 'SmtType', 'SmtValue')
+
   def lines(self):
-    return ['; $eoc-embed-datatype %s %s %s%s'
-            % (self.cons, self.macro, self.own_into,
-               '' if self.own else ' ' + self.into)]
+    return (['; $eoc-embed-datatype %s %s %s%s'
+             % (self.cons, self.macro, self.own_into,
+                '' if self.own else ' ' + self.into)]
+            + (['; $eoc-embed-shape %s' % self.macro] if self.shape else []))
 
 
 def read_embed_datatypes(path=AGGREGATE_CONFIG):
@@ -889,6 +905,9 @@ def read_aggregates(sets=AGGREGATE_SETS):
 Natives = collections.namedtuple('Natives', 'entries defs eo_defs types')
 
 _NATIVES = None
+
+# What of the embedding each native names, see native_names.
+_NATIVE_NAMES = None
 
 
 def native_spellings():
@@ -1178,7 +1197,8 @@ def render(blocks, config):
   aggregates()
   head = ['\n'.join(l for e in aggregates().values() for l in e.lines())
           + '\n' + '\n'.join(l for e in read_embed_datatypes().values()
-                              for l in e.lines())]
+                              for l in e.lines())
+          + ''.join('\n' + l for l in native_lines())]
   said = head_lines(config, blocks)
   if said:
     head.append('\n'.join(said))
@@ -1403,6 +1423,56 @@ def compile_native(layer):
   return config
 
 
+# A name of the embedding as the text of a native spells it: a constructor or a
+# program in Lean, and a constructor in SMT-LIB, where the sort of each level is
+# written the same way and is no constructor.
+LEAN_EMBEDDED = re.compile(r'\b(Smt[A-Z]\w*)\.(\w+)|\b__(smtx_\w+)')
+VC_EMBEDDED = re.compile(r'\b((?:sm|tsm|vsm|msm|ssm))\.'
+                         r'(?!(?:Term|Type|Value|Map|Seq)\b)(\w+)')
+
+def native_names():
+  """What of the embedding the text of each native names, by the native.
+
+  A native is text of a backend, so what it builds is in no block: a string is
+  packed into a sequence of `SmtValue.Char` by a native, and no set says so.
+  What a native calls counts as its own. Both layers are read, since a block is
+  compiled once for every backend.
+  """
+  global _NATIVE_NAMES
+  if _NATIVE_NAMES is None:
+    aggregates()
+    macro = {n: dt.macro for n, dt in sem_target.embed_datatypes().items()}
+    _NATIVE_NAMES = {}
+    for layer in LAYERS:
+      entries = {n: e for e in compile_native(layer).natives for n in e.names}
+      for spelled, entry in entries.items():
+        seen, todo, names = set(), [entry], set()
+        while todo:
+          e = todo.pop()
+          if e.names[0] in seen:
+            continue
+          seen.add(e.names[0])
+          todo.extend(entries[d] for d in e.deps)
+          names.update('$' + p if p else macro[t] + c
+                       for t, c, p in LEAN_EMBEDDED.findall(e.text)
+                       if p or t in macro)
+          names.update('$%s_%s' % m for m in VC_EMBEDDED.findall(e.text))
+        op = spelled[len(layer.spell('')):]
+        _NATIVE_NAMES.setdefault(op, set()).update(names)
+  return _NATIVE_NAMES
+
+
+def native_lines():
+  """What of the embedding each native names, as the model-smt stage reads it.
+
+  What a block needs is worked out there from the names in it, and what a
+  native it calls needs is in the text of that native instead. See
+  DefsSelection.
+  """
+  return ['; $eoc-native %s %s' % (op, ' '.join(sorted(names)))
+          for op, names in sorted(native_names().items()) if names]
+
+
 def use_features(sets, without=()):
   """Say what the run goes without: what its sets say, and `without` as well.
 
@@ -1410,14 +1480,14 @@ def use_features(sets, without=()):
   file is read without what is left out; so what an earlier compilation read
   is forgotten.
   """
-  global _NATIVES, _AGGREGATES
+  global _NATIVES, _AGGREGATES, _NATIVE_NAMES
   names = list(without)
   for path, _is_target in sets:
     names.extend(excluded_features(path))
   wrong = sem_features.use(names)
   if wrong is not None:
     die(wrong)
-  _NATIVES = _AGGREGATES = None
+  _NATIVES = _AGGREGATES = _NATIVE_NAMES = None
 
 
 def compile_to_files(sets=SHIPPED, out_dir=None, without=()):

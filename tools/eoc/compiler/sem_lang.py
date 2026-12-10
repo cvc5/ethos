@@ -788,7 +788,7 @@ def read_spelling(out, name, params, body):
     if not n and op.isdigit():
       out.ints[('native', int(op))] = name
     return
-  # A whole number of another level, e.g. $vsm_z_zero for ($vsm_numeral 0).
+  # A name for a whole number of another level, i.e. a define over one above.
   for level, wrap in NUMERAL.items():
     if head == wrap and not params and len(args) == 1 \
             and args[0].kind == 'sym':
@@ -901,7 +901,7 @@ def counts(blocks):
       for a in ('exclude', 'lean', 'args'):
         if e.has(a):
           out[a] += 1
-      if e.has('keep') or e.decls.keep:
+      if e.has('keep'):
         out['keep'] += 1
   return out
 
@@ -1614,12 +1614,10 @@ class Symbol(Entry):
       return ('(echo "eoc-exclude %s %s")' % (self.decls.noun, self.name)
               if model else '')
     out = []
-    if model and (self.has('keep') or self.decls.keep):
+    if model and self.has('keep'):
       # The entry is the embedding's own, so its block stands whether or not
       # the input declares it: the stage reads the directive, see
-      # DefsBlock::d_keep, the way the desugar stage reads an exclusion. A
-      # kind of entity may be the embedding's own throughout, as its types
-      # are, and then every entry of it says this without writing it.
+      # DefsBlock::d_keep, the way the desugar stage reads an exclusion.
       out.append('(echo "eoc-keep symbol %s")' % self.name)
     if model:
       cons = self.decls.constructor_for(self)

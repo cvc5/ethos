@@ -243,9 +243,10 @@ is the reference for the language.
 cases into the aggregate programs, copying everything else through unchanged.
 Reading text rather than terms is what stops the embedding definitions from
 being expanded on the way. The plugin algorithms hold no per-symbol semantics:
-they take the blocks the input needs together with the blocks those name, put
-what each says where it belongs in the template, and check that no declared
-symbol was left without a meaning. Where each form goes is settled by the name
+they take the blocks the input needs together with the blocks those name, leave
+out the cases that match a type or a value none of those has, put what each says
+where it belongs in the template, and check that no declared symbol was left
+without a meaning. Where each form goes is settled by the name
 it defines -- a constructor with the terms, the types or the values of its
 family, and every auxiliary program together in one stream before the first
 aggregate whose cases may call one. Which aggregates there are the stage does

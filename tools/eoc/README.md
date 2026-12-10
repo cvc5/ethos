@@ -81,36 +81,44 @@ are `tools/eoc/semantics/` for what a calculus and SMT-LIB mean, and the
 
 ### What a calculus goes without
 
-The embedding carries machinery of its own beside what a signature declares,
-such as what a datatype is and what the values of each theory are. A calculus
-that uses none of some of it says so in its semantics, one line to a feature:
+Two things decide what is written for a calculus beside its own symbols: the
+theories it reaches and the SMT-LIB features its proofs may use.
+
+**A theory needs nothing said.** No file of the compiler names one. The types,
+values and programs of a theory are entries of the SMT-LIB semantics, and a run
+takes those that the calculus reaches:
+
+- the entry of every symbol that the signature declares and the semantics
+  covers, and everything that entry names;
+- the literals of each kind that the signature gives a type to with
+  `declare-consts`, since a proof may write one that no symbol names;
+- everything an entry that says `:keep` names.
+
+Matching on a type or on a value does not reach it: a case of `=` for regular
+languages is written where something else brings in regular languages, and is
+left out elsewhere. So a calculus over `Bool` alone has no `Int` in its Lean,
+its Rust or its verification conditions. One that is to have a type it does not
+reach, e.g. because proofs written by hand over the Lean name it, says `:keep`
+on the `define-sort` of it.
+
+**A feature is excluded by name.** A feature is a part of the SMT-LIB language
+itself that a *proof* can use whatever its signature declares, so it cannot be
+worked out from the signature. Datatypes are the only one: a proof may say
+`declare-datatypes`. A calculus whose proofs never do says so in its semantics:
 
 ```
 (define-feature datatypes :exclude)
-(define-feature strings :exclude)
 ```
 
-| Feature | What is left out | Needs |
-| --- | --- | --- |
-| `datatypes` | datatypes, their constructors, selectors and testers | |
-| `arithmetic` | `Int` and `Real` | |
-| `bitvectors` | `BitVec` | `arithmetic` |
-| `arrays` | `Array`, and the map its values are | |
-| `sets` | `Set` | `arrays` |
-| `strings` | `Seq`, `Char`, `String` and `RegLan` | `arithmetic`, `arrays` |
+| Feature | What is left out |
+| --- | --- |
+| `datatypes` | `declare-datatypes`, and the constructors, selectors and testers of what it declares |
 
-A feature that is needed by one that is kept cannot be excluded. Everything is
-kept unless a set says otherwise, and excluding nothing writes the same bytes as
-before there were features. What is excluded is absent at every stage: from the
-Lean, the Rust, the verification conditions and the proof parser. The Eunoia
-literals and the `eo::` operations over them stay, since a side condition may
-compute with them whatever the calculus is about.
-
-It is said rather than worked out from the signature because a *proof* can use
-what its signature does not: one may declare a datatype of its own. Without
-`datatypes` the generated checker does not accept such a proof, and a signature
-that declares a datatype, or uses `eo::dt_constructors` or `eo::dt_selectors`,
-is an error.
+It is kept unless a set says otherwise. What is excluded is absent at every
+stage: from the Lean, the Rust, the verification conditions and the proof
+parser. The generated checker then does not accept a proof that declares a
+datatype, and a signature that declares one, or uses `eo::dt_constructors` or
+`eo::dt_selectors`, is an error.
 
 What belongs to a feature is marked where it is written, in `.eos` files and in
 the templates under `plugins/` alike, by comments of the file's own language:
@@ -634,11 +642,13 @@ run that meant to change the model says so, and the diff of `expected.txt`
 then shows how much of the output that change reached.
 
 `tools/eoc/test/propositional.eo` is a calculus over `Bool` alone, whose
-semantics excludes every feature. It is the one signature here that its
-semantics covers entirely, so it is also compiled whole, to Lean and to Rust.
-For the others `lean --all` stops at the first symbol the semantics says nothing
-about; what covers the whole-signature path with every feature is a calculus of
-another tree.
+semantics excludes the datatypes, and `tools/eoc/test/integers.eo` has the
+integers and their literals and excludes nothing. Their semantics cover them
+entirely, so they are also compiled whole, to Lean and to Rust, and the run says
+so if either has a type or a value of a theory it does not use, see `REACHED` in
+`regress.py`. For the others `lean --all` stops at the first symbol the
+semantics says nothing about; what covers the whole-signature path for a large
+calculus is one of another tree.
 
 `python3 tools/eoc/compiler/sem_compile.py --check` is the other half: it says
 the generated signatures hold what compiling the configuration writes, and that
