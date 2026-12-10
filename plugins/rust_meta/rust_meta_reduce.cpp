@@ -18,17 +18,6 @@ bool starts(const std::string& s, const std::string& p)
 {
   return s.compare(0, p.size(), p) == 0;
 }
-std::string read(const std::string& path)
-{
-  std::ifstream in(path);
-  if (!in)
-  {
-    EO_FATAL() << "rust-meta: cannot read " << path;
-  }
-  std::ostringstream out;
-  out << in.rdbuf();
-  return out.str();
-}
 /** `text` as a JSON string. */
 std::string js(const std::string& text)
 {
@@ -2135,12 +2124,15 @@ void RustMetaReduce::finalize()
 {
   // The runtime template and op() call these directly; require them here so
   // a bad input fails now rather than as a cargo build error.
-  for (const char* n : {"$eo_checker_is_refutation",
-                        "$eo_typeof",
-                        "$eo_nil",
-                        "$eo_is_list_nil",
-                        "$eo_dt_constructors",
-                        "$eo_dt_selectors"})
+  std::vector<std::string> required{
+      "$eo_checker_is_refutation", "$eo_typeof", "$eo_nil", "$eo_is_list_nil"};
+  if (hasFeature("datatypes"))
+  {
+    // Where they are left out nothing calls them, see Desugar::mkSanitize.
+    required.push_back("$eo_dt_constructors");
+    required.push_back("$eo_dt_selectors");
+  }
+  for (const std::string& n : required)
   {
     if (!d_programs.count(n))
     {
@@ -2236,13 +2228,11 @@ void RustMetaReduce::finalize()
     }
     manifestRows.emplace_back(n, lean);
   }
-  std::string lib =
-      read(getResourcePath("plugins/rust_meta/runtime/lib.rs.in"));
+  std::string lib = readResource("plugins/rust_meta/runtime/lib.rs.in");
   // The two parts of the runtime that call generated functions: the list
   // operators, and the entry points of checking with the translation
   // checks. They are written among the generated functions (below).
-  std::string lists =
-      read(getResourcePath("plugins/rust_meta/runtime/lists.rs.in"));
+  std::string lists = readResource("plugins/rust_meta/runtime/lists.rs.in");
   auto named = [&](std::string text) {
     for (const char* n : {"$eo_typeof",
                           "$eo_nil",
@@ -2268,7 +2258,7 @@ void RustMetaReduce::finalize()
   // eoc driver splices in when the input has semantics. Without them there is
   // nothing to decide them with, and an accepted refutation is incomplete.
   std::string checks =
-      read(getResourcePath("plugins/rust_meta/runtime/translation.rs.in"));
+      readResource("plugins/rust_meta/runtime/translation.rs.in");
   checks = replace_all(
       checks,
       "@TRANSLATABLE@",
@@ -2539,17 +2529,14 @@ void RustMetaReduce::finalize()
                            "table.rs"})
   {
     output(std::string("src/") + file,
-           read(getResourcePath(std::string("plugins/rust_meta/runtime/")
-                                + file)));
+           readResource(std::string("plugins/rust_meta/runtime/") + file));
   }
-  output("Cargo.toml",
-         read(getResourcePath("plugins/rust_meta/runtime/Cargo.toml.in")));
-  output("Cargo.lock",
-         read(getResourcePath("plugins/rust_meta/runtime/Cargo.lock.in")));
+  output("Cargo.toml", readResource("plugins/rust_meta/runtime/Cargo.toml.in"));
+  output("Cargo.lock", readResource("plugins/rust_meta/runtime/Cargo.lock.in"));
   output("DEPENDENCIES.md",
-         read(getResourcePath("plugins/rust_meta/runtime/DEPENDENCIES.md")));
+         readResource("plugins/rust_meta/runtime/DEPENDENCIES.md"));
   output("LICENSE.pathos",
-         read(getResourcePath("plugins/rust_meta/runtime/LICENSE.pathos")));
+         readResource("plugins/rust_meta/runtime/LICENSE.pathos"));
 }
 
 }  // namespace ethos

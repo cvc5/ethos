@@ -107,10 +107,12 @@
 (define-macro smt.usort_finite (n)        ("usort_finite" uc n))
 (define-macro smt.usort_unit (n)          ("usort_unit" uc n))
 
+; $begin datatypes
 ; The type of the ci^th constructor of a datatype declared under s. Substitutes
 ; (TypeRef s) for (Datatype s dd), which is what makes the datatype closed.
 (define-macro smt.typeof_dt_cons_value (s dd n)
   ($smtx_typeof_dt_cons_value_rec (Datatype s dd) ($smtx_dd_resolve s dd) n))
+; $end datatypes
 
 (section "The types")
 ;-----------------------------------------------------------------------------
@@ -146,24 +148,31 @@
   :bounded ("not" u)
   :default smt.false)
 
+; $begin arithmetic
 (define-sort Int ()
   :default (smt.numeral 0))
 
 (define-sort Real ()
   :default smt.r_zero)
+; $end arithmetic
 
+; $begin strings
 ; A regular expression is not the type of anything a model gives values to, so
 ; it is well-founded nowhere; the empty language is what stands for its value.
 (define-sort RegLan ()
   :wf "false"
   :default (smt.re "re.none"))
+; $end strings
 
+; $begin bitvectors
 ; A bit-vector is built over its width rather than over a type. It has one
 ; value when that width is zero, and finitely many at any width.
 (define-sort BitVec ((! w :raw))
   :bounded ("or" ("not" u) ("nateq" w "n_zero"))
   :default (smt.binary ("n_to_z" w) 0))
+; $end bitvectors
 
+; $begin arrays
 ; -- $smtx_map_get_default
 ; Get the default for the map
 (program $smtx_map_get_default
@@ -280,7 +289,9 @@
                smt.not_value
                (smt.map ($msm_default I d))))
   :inhabited ($smtx_inhabited_type E))
+; $end arrays
 
+; $begin sets
 ; -- $smtx_map_to_set_type
 ; A set is a mapping to Bool, so the type of one is read off the map it is.
 (program $smtx_map_to_set_type ((T SmtType))
@@ -297,7 +308,9 @@
   :wf ($smtx_type_wf_component_rec T)
   :bounded ("and" ("not" u) ($smtx_type_bounded uc u T))
   :default (smt.set (smt.map_empty_set T)))
+; $end sets
 
+; $begin strings
 ; -- $smtx_typeof_seq_value
 ; Returns the type of the sequence value or tsm_none
 (program $smtx_typeof_seq_value
@@ -330,6 +343,7 @@
 (define-sort Char ()
   :bounded ("not" u)
   :default (smt.char ("n_to_char" "n_zero")))
+; $end strings
 
 ; The types the embedding keeps for the terms it builds itself. They are sorts
 ; like any other -- the constructor and its macro are written the same way, and
@@ -338,6 +352,7 @@
 ; left there is `none`, the type of no type at all, whose macro is spelt
 ; lowercase and would have to be renamed to move.
 
+; $begin datatypes
 ; A datatype, named and carried with the declaration it was declared in. It is
 ; well formed when the declaration holds it and is itself well formed.
 (define-sort Datatype ((s <string>) (dd SmtDatatypeDecl))
@@ -351,6 +366,7 @@
 (define-sort TypeRef ((s <string>))
   :wf "false"
   :inhabited "false")
+; $end datatypes
 
 ; An uninterpreted sort, which has the values the model says, and whose first
 ; value is the one every model gives it, see usort_dom_wf.
@@ -364,11 +380,13 @@
   :wf "false"
   :default ($vsm_Fun ("default_fun_id") Ti Te))
 
+; $begin datatypes
 ; The type of a partially applied datatype constructor, which is not a first
 ; class type.
 (define-sort DtcAppType (Ti Te)
   :wf "false"
   :inhabited "false")
+; $end datatypes
 
 ;-----------------------------------------------------------------------------
 (section "The datatypes a value is built over")
@@ -386,11 +404,14 @@
 ; that *holds* one -- Map, Seq, RegLan and DtCons below -- so these say a
 ; constructor and no case.
 
+; $begin arrays
 ; A map value, i.e. i mapped to e over the rest, or every index mapped to e.
 (declare-constructor cons ((i SmtValue) (e SmtValue) (m SmtMap)) :builds SmtMap)
 
 (declare-constructor default ((T SmtType) (e SmtValue)) :builds SmtMap)
+; $end arrays
 
+; $begin strings
 ; A sequence value, i.e. a list of values ending in the empty one of a type.
 (declare-constructor cons ((i SmtValue) (s SmtSeq)) :builds SmtSeq)
 
@@ -424,7 +445,9 @@
 (declare-constructor star (r) :builds SmtRegLan)
 
 (declare-constructor comp (r) :builds SmtRegLan)
+; $end strings
 
+; $begin datatypes
 ; The arguments of one datatype constructor: none, or the type of one argument
 ; over the rest.
 (declare-constructor unit () :builds SmtDatatypeCons)
@@ -454,6 +477,7 @@
 ; They are written over the constructors declared above and over the
 ; aggregates, which the embedding forward declares, so nothing here is the
 ; embedding's to know: what a datatype *is* is above, what it *means* is here.
+; $end datatypes
 
 ; The helpers the embedding's own programs are written over: what a type is
 ; when a field of a datatype refers to it, how an application is taken apart,
@@ -476,8 +500,10 @@
   ; only allowed to apply funs and datatype constructors
   (($smtx_typeof_apply (FunType T U) V)
     ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
+  ; $begin datatypes
   (($smtx_typeof_apply (DtcAppType T U) V)
     ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
+  ; $end datatypes
   (($smtx_typeof_apply T U)               none)
   )
 )
@@ -497,7 +523,9 @@
   :keep
   :signature (SmtType) <bool>
   (
+  ; $begin strings
   (($smtx_type_wf RegLan) "true")
+  ; $end strings
   (($smtx_type_wf (FunType T U))
     ("and" ($smtx_type_wf_component T) ($smtx_type_wf U)))
   (($smtx_type_wf T) ($smtx_type_wf_component T))
@@ -528,6 +556,7 @@
   )
 )
 
+; $begin datatypes
 (program $smtx_apply_head_value ((f SmtValue) (a SmtValue))
   :keep
   :signature (SmtValue) SmtValue
@@ -864,6 +893,7 @@ decreasing_by
   )
   :lean "termination_by ddF => 2 * sizeOf ddF"
 )
+; $end datatypes
 
 ;-----------------------------------------------------------------------------
 (section "The values")
@@ -893,6 +923,7 @@ decreasing_by
 (declare-constructor Boolean ((b <bool>)) :builds SmtValue
   :typeof Bool)
 
+; $begin arithmetic
 (declare-constructor Numeral ((n <numeral>)) :builds SmtValue
   :typeof Int)
 
@@ -900,7 +931,9 @@ decreasing_by
 ; literal Rational.
 (declare-constructor Real ((r <real>)) :builds SmtValue
   :typeof Real)
+; $end arithmetic
 
+; $begin bitvectors
 ; A bit-vector is of the width it carries, and is the one spelling of what it
 ; denotes when its value is that width's remainder.
 (declare-constructor Binary ((w <numeral>) (v <numeral>)) :builds SmtValue
@@ -910,23 +943,29 @@ decreasing_by
   :canonical ("ite" ("zleq" 0 w)
                ("zeq" v ("mod_total" v ("z_pow2" w)))
                "true"))
+; $end bitvectors
 
+; $begin arrays
 (declare-constructor Map ((m SmtMap)) :builds SmtValue
   :typeof ($smtx_typeof_map_value m)
   :canonical ($smtx_map_canonical uc m))
+; $end arrays
 
 ; A function value is named rather than given, so what it is of is what it
 ; says it is of.
 (declare-constructor Fun ((e SmtModelId) (T SmtType) (U SmtType)) :builds SmtValue
   :typeof (FunType T U))
 
+; $begin sets
 ; A set is a map to the Booleans, so it is canonical when the map is and when
 ; what it maps the rest to is false.
 (declare-constructor Set ((m SmtMap)) :builds SmtValue
   :typeof ($smtx_map_to_set_type ($smtx_typeof_map_value m))
   :canonical ("and" ($smtx_map_canonical uc m)
                ("veq" ($smtx_map_get_default m) smt.false)))
+; $end sets
 
+; $begin strings
 (declare-constructor Seq ((s SmtSeq)) :builds SmtValue
   :typeof ($smtx_typeof_seq_value s)
   :canonical ($smtx_seq_canonical uc s))
@@ -934,6 +973,7 @@ decreasing_by
 (declare-constructor Char ((c <char>)) :builds SmtValue
   :typeof ("ite" ("char_valid" c) Char none)
   :canonical ("char_valid" c))
+; $end strings
 
 ; An element of an uninterpreted sort is canonical when it is one of the
 ; values the model says the sort has.
@@ -942,6 +982,7 @@ decreasing_by
   :canonical (smt.usort_mem i e))
 
 
+; $begin strings
 ; -- $smtx_re_canonical
 ; A regular language is written the one way when every base element it holds
 ; is a character value: those are what a well-formed one matches against, see
@@ -972,7 +1013,9 @@ decreasing_by
 (declare-constructor RegLan ((r SmtRegLan)) :builds SmtValue
   :typeof RegLan
   :canonical ($smtx_re_canonical r))
+; $end strings
 
+; $begin datatypes
 ; -- $smtx_typeof_dt_cons_value
 ; The type of the ci^th constructor of a datatype, which is the type it builds
 ; behind one DtcAppType per argument it takes.
@@ -1017,6 +1060,7 @@ decreasing_by
   :typeof ($smtx_typeof_apply_value (smt.typeof_value f) (smt.typeof_value a))
   :canonical ("and" ($smtx_value_canonical uc f)
                ($smtx_value_canonical uc a)))
+; $end datatypes
 
 ;-----------------------------------------------------------------------------
 (section "The literals")
@@ -1034,6 +1078,7 @@ decreasing_by
   :typeof Bool
   :value (smt.bool b))
 
+; $begin arithmetic
 (define-literal Numeral ((n <numeral>))
   :typeof Int
   :value (smt.numeral n))
@@ -1043,13 +1088,17 @@ decreasing_by
 (define-literal Rational ((r <rational>))
   :typeof Real
   :value (smt.real ("rat_to_real" r)))
+; $end arithmetic
 
+; $begin strings
 ; A string is of the strings when what it carries is one, i.e. when every
 ; character of it is a character of SMT-LIB; its value is the sequence of them.
 (define-literal String ((s <string>))
   :typeof ("ite" ("string_valid" s) String none)
   :value (smt.seq ("pack_string" s)))
+; $end strings
 
+; $begin bitvectors
 ; A bit-vector carries its width and its value, and is of that width when the
 ; value is one the width can hold.
 (define-literal Binary ((w <numeral>) (v <numeral>))
@@ -1057,6 +1106,7 @@ decreasing_by
             (BitVec ("z_to_n" w))
             none)
   :value (smt.binary w v))
+; $end bitvectors
 
 ;-----------------------------------------------------------------------------
 (section "The core symbols")
@@ -1119,7 +1169,9 @@ decreasing_by
 (define-symbol = (x y)
   :keep
   :typeof ($smtx_typeof_= x y)
+  ; $begin strings
   :eval ((smt.re r1) (smt.re r2)) (smt.bool ("re_ext_eq" r1 r2))
+  ; $end strings
   :eval (v1 v2) (smt.bool ("veq" v1 v2)))
 
 (define-symbol not (x)
@@ -1142,6 +1194,7 @@ decreasing_by
   :typeof (of2 Bool Bool Bool x y)
   :eval (x y) (not (= x y)))
 
+; $begin arithmetic
 ;-----------------------------------------------------------------------------
 (section "Arithmetic")
 ;-----------------------------------------------------------------------------
@@ -1298,7 +1351,9 @@ decreasing_by
            (ite (= q2 smt.r_zero)
              (apply M ("model_lookup" M "/_by_zero_id" (FunType Real Real)) q1)
              (/_total q1 q2)))))
+; $end arithmetic
 
+; $begin arrays
 ;-----------------------------------------------------------------------------
 (section "Arrays")
 ;-----------------------------------------------------------------------------
@@ -1318,7 +1373,9 @@ decreasing_by
   :signature (SmtValue SmtValue) SmtValue
   (
   (($smtx_map_select (smt.map m) i) ($smtx_map_lookup m i))
+  ; $begin sets
   (($smtx_map_select (smt.set m) i) ($smtx_map_lookup m i))
+  ; $end sets
   (($smtx_map_select v i)            smt.not_value)
   )
 )
@@ -1328,7 +1385,9 @@ decreasing_by
   :signature (SmtValue SmtValue SmtValue) SmtValue
   (
   (($smtx_map_store (smt.map m) i e) (smt.map (smt.map_update m i e)))
+  ; $begin sets
   (($smtx_map_store (smt.set m) i e) (smt.set (smt.map_update m i e)))
+  ; $end sets
   (($smtx_map_store v i e)            smt.not_value)
   )
 )
@@ -1356,7 +1415,9 @@ decreasing_by
 (define-symbol store (a i e)
   :typeof ($smtx_typeof_store a i e)
   :eval (a i e) ($smtx_map_store a i e))
+; $end arrays
 
+; $begin bitvectors
 ;-----------------------------------------------------------------------------
 (section "Bit-vectors")
 ;-----------------------------------------------------------------------------
@@ -1756,7 +1817,9 @@ decreasing_by
 (define-symbol sbv_to_int (x)
   :typeof ($smtx_typeof_bv_op_1_ret x Int)
   :eval ((smt.binary n x)) (smt.numeral ("binary_uts" n x)))
+; $end bitvectors
 
+; $begin strings
 ;-----------------------------------------------------------------------------
 (section "Strings, sequences and regular expressions")
 ;-----------------------------------------------------------------------------
@@ -2098,7 +2161,9 @@ decreasing_by
 (define-symbol seq.nth (s i)
   :typeof ($smtx_typeof_seq.nth s i)
   :value ($smtx_seq_nth M s i))
+; $end strings
 
+; $begin sets
 ;-----------------------------------------------------------------------------
 (section "Sets")
 ;-----------------------------------------------------------------------------
@@ -2232,6 +2297,7 @@ decreasing_by
 (define-symbol set.subset (a b)
   :typeof ($smtx_typeof_sets_op_2_ret a b Bool)
   :eval (a b) (= (set.inter a b) a))
+; $end sets
 
 ;-----------------------------------------------------------------------------
 (section "The binders")

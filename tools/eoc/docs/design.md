@@ -46,6 +46,7 @@ structure. The implementation is shared between these files:
 | [`sem_lang.py`](../compiler/sem_lang.py) | Read forms and macros, bind names and cast terms between levels. |
 | [`sem_target.py`](../compiler/sem_target.py) | Shapes of generated programs, parameters and aggregate cases. |
 | [`sem_compile.py`](../compiler/sem_compile.py) | Select sets, render files and check dependencies. |
+| [`sem_features.py`](../compiler/sem_features.py) | The features a calculus may exclude, and the regions marked as theirs. |
 | [`model_smt.eos`](../../../plugins/model_smt/model_smt.eos) | Model aggregate names, template markers and constructor families. |
 | [`desugar.eos`](../../../plugins/desugar/desugar.eos) | Programs supplied to the desugar stage. |
 | [`model_smt.eo`](../../../plugins/model_smt/model_smt.eo) | SMT term/type/value embedding and aggregate templates. |
@@ -57,6 +58,20 @@ shape in `sem_target.py` and a matching declaration and template marker.
 The [configuration reference](https://github.com/ajreynol/eunoia/blob/main/tools/sapheneia/docs/eos.md#5-the-shape-of-what-is-written)
 describes that contract. Tables here are explanatory copies, not mechanically
 compared with that implementation.
+
+A template or a set marks what belongs to a feature of the embedding, and a
+calculus may exclude the feature, see
+[What a calculus goes without](../README.md#what-a-calculus-goes-without). Two
+readers take the marks: `select` in
+[`sem_features.py`](../compiler/sem_features.py) for what the configuration
+compiler reads, and `selectFeatures` in
+[`utils.h`](../../../plugins/utils.h) for what a plugin reads. The head of each
+generated file records what it was compiled without, and the driver passes that
+to every stage with `--without=`. A new feature is an entry of `FEATURES` and
+the marks; a stage asks `hasFeature` only where its C++ names something of one.
+The type `Array` is spelt as a map, and
+uninterpreted sorts and functions are not features: the model is defined over
+both.
 
 The target is specifically an SMT-LIB model with separate term, type and value
 languages. Maps represent arrays and sets; sequences represent strings.

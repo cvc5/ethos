@@ -25,6 +25,7 @@ inductive Term : Type where
 $LEAN_TERM_DEF$
 deriving Repr, DecidableEq, Inhabited
 
+-- $begin datatypes
 /-
 Eunoia datatype declarations.
 -/
@@ -48,6 +49,7 @@ inductive DatatypeCons : Type where
   | unit : DatatypeCons
   | cons : Term -> DatatypeCons -> DatatypeCons
 deriving Repr, DecidableEq, Inhabited
+-- $end datatypes
 
 end
 

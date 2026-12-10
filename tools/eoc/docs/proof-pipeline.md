@@ -282,6 +282,27 @@ together what it matched of the input, e.g. `(f x1)` for a pattern
 input is. The compiler writes it to this stage as a program named after the
 aggregate, e.g. `(program $eo_to_smt ...)`, which a set may not write itself.
 
+The same holds of the SMT-LIB semantics, where `:typeof-fallback` and
+`:value-fallback` are how a symbol says what *applying* it means, since the
+general case of an application stands after them:
+
+```
+(define-symbol lambda ((s <string>) (T SmtType) (F SmtTerm))
+  :typeof none
+  :typeof-fallback ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    (apply (lambda s T x1) x2)
+    ("ite" ("Teq" ($smtx_typeof x2) T) ($smtx_typeof x1) none)
+  :value smt.not_value
+  :value-fallback ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    (apply (lambda s T x1) x2)
+    ($smtx_model_eval ("model_push" M s T ($smtx_model_eval M x2)) x1))
+```
+
+A `:value-fallback` is the one case that may name `$smtx_model_eval`: it binds
+terms rather than their values, so it says itself what each is evaluated in. In
+Lean the evaluator is a structural recursion, so what it evaluates has to be a
+subterm of what the case matched.
+
 The parallel `let` of the SMT-LIB semantics, `bind`, is evaluated by the
 native `eval_bind`, as `exists`, `forall` and `choice` are by theirs: its
 bindings are of the embedding's datatype `SmtBindings`, each bound term is

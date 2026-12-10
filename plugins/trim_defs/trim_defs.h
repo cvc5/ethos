@@ -82,6 +82,11 @@ class TrimDefs : public StdPlugin
       const std::unordered_set<size_t>& retained) const;
   /** Target symbols requested by trim-defs echo commands. */
   std::vector<std::string> d_defTargets;
+  /**
+   * Symbols to keep where the input defines them, requested by
+   * (echo "trim-defs-if <symbol>").
+   */
+  std::vector<std::string> d_optionalTargets;
   /** Next numeric id to assign to a symbol. */
   size_t d_idCounter;
   /** Map from symbol name to dependency-graph id. */

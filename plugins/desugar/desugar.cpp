@@ -10,6 +10,7 @@
 #include "desugar.h"
 
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -875,6 +876,12 @@ void Desugar::finalizeRule(const Expr& e)
 
 void Desugar::finalizeDatatype(const Expr& e, Attr a, const Expr& attrCons)
 {
+  if (!hasFeature("datatypes"))
+  {
+    std::stringstream ss;
+    ss << e;
+    reportExcluded("datatypes", "the datatype symbol " + ss.str());
+  }
   Assert(!attrCons.isNull());
   Expr d = e;
   Expr td = d_tc.getType(d);
@@ -1057,6 +1064,7 @@ void Desugar::finalize()
     setLiteralTypeRule(k, builtinType);
   }
 
+  checkNameCollisions();
   for (std::pair<Expr, Kind>& d : d_declSeen)
   {
     Kind k = d.second;
@@ -1088,15 +1096,7 @@ void Desugar::finalize()
   }
 
   // now, go back and compile *.eo for the proof rules
-  const std::string templatePath = "plugins/desugar/eo_desugar.eo";
-  std::ifstream ine(getResourcePath(templatePath));
-  if (!ine.is_open())
-  {
-    EO_FATAL() << "Desugar: failed to open resource " << templatePath;
-  }
-  std::ostringstream sse;
-  sse << ine.rdbuf();
-  std::string finalEo = sse.str();
+  std::string finalEo = readResource("plugins/desugar/eo_desugar.eo");
 
   replace(finalEo, "$EO_LITERAL_TYPE_DECL$", d_litTypeDecl.str());
   replace(finalEo, "$EO_LIT_TYPEOF_DEFS$", d_litTypeProg.str());
@@ -1145,6 +1145,39 @@ void Desugar::finalize()
   if (!oute)
   {
     EO_FATAL() << "Desugar: failed to write output " << outPath;
+  }
+}
+
+void Desugar::checkNameCollisions() const
+{
+  std::set<std::string> own;
+  for (const char* path : {"plugins/desugar/eo_desugar.eo",
+                           "plugins/desugar/eo_desugar_native.eo",
+                           "plugins/desugar/eo_desugar_checker.eo",
+                           "plugins/desugar/native_embed.eo"})
+  {
+    const std::set<std::string> names = definedNames(readResource(path));
+    own.insert(names.begin(), names.end());
+  }
+  for (const std::pair<Expr, Kind>& d : d_declSeen)
+  {
+    const Expr& e = d.first;
+    std::stringstream ss;
+    if (d.second == Kind::LAMBDA || d.second == Kind::PROGRAM_CONST)
+    {
+      ss << e[0];
+    }
+    else
+    {
+      ss << e;
+    }
+    if (own.count(ss.str()) != 0)
+    {
+      EO_FATAL() << "Desugar: the signature defines " << ss.str()
+                 << ", which is a name of a definition this stage writes for "
+                    "itself; rename it. Names beginning with $eo_ are the "
+                    "compiler's.";
+    }
   }
 }
 
@@ -1282,6 +1315,11 @@ Expr Desugar::mkSanitize(const Expr& t, std::map<Expr, Expr>& visited)
         Assert(!it->second.isNull());
         childChanged = childChanged || cn != it->second;
         children.push_back(it->second);
+      }
+      if ((k == Kind::EVAL_DT_CONSTRUCTORS || k == Kind::EVAL_DT_SELECTORS)
+          && !hasFeature("datatypes"))
+      {
+        reportExcluded("datatypes", kindToTerm(k));
       }
       if (k == Kind::PROOF)
       {

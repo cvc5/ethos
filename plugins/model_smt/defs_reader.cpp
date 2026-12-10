@@ -458,6 +458,15 @@ void DefsFile::readHead(const std::string& head)
       words >> dt.d_into;
       d_embedDatatypes.push_back(dt);
     }
+    else if (kind == "$eoc-exclude")
+    {
+      // What else is left out is for the desugar stage, see Desugar::echo.
+      std::string what, name;
+      if ((words >> what >> name) && what == "feature")
+      {
+        d_excludedFeatures.insert(name);
+      }
+    }
     else if (kind == "$eoc-helper")
     {
       DefsHelper h;
@@ -484,6 +493,7 @@ bool DefsFile::read(const std::string& path)
   d_owner.clear();
   d_aggregates.clear();
   d_helpers.clear();
+  d_excludedFeatures.clear();
   std::ifstream in(path);
   if (!in.is_open())
   {

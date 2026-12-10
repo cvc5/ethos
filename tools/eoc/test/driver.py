@@ -111,8 +111,8 @@ class SemanticsSelection(unittest.TestCase):
                 # used by the selected sets. Model that overwrite directly.
                 compile_sets(out_dir=str(root))
 
-            def selected_sets(sets):
-                return compile_sets(sets, out_dir=str(root))
+            def selected_sets(sets, without=()):
+                return compile_sets(sets, out_dir=str(root), without=without)
 
             def run(pipeline, *args, **kwargs):
                 self.assertFalse(kwargs["build_first"])
@@ -149,6 +149,110 @@ class SemanticsSelection(unittest.TestCase):
                                                autospec=True, side_effect=run):
                             self.assertEqual(self.driver.main(command + options), 0)
                             self.assertEqual(built.call_count, int(not no_build))
+
+
+class Features(unittest.TestCase):
+    """What a run may go without, see compiler/sem_features.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        load_eoc_driver()
+        import sem_compile
+        import sem_features
+        cls.compiler = sem_compile
+        cls.features = sem_features
+
+    def compile(self, smt_text=None, without=()):
+        """The signature of the SMT-LIB semantics, compiled."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            smt = root / "smt.eos"
+            smt.write_text(smt_text or self.shipped())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.compiler.compile_to_files([(str(smt), True)],
+                                               out_dir=temp, without=without)
+            return (root / "smt_defs.eo").read_text()
+
+    @staticmethod
+    def shipped():
+        return (EOC / "semantics" / "smt.eos").read_text()
+
+    def closure(self, feature):
+        """The feature and all that is written over it."""
+        out = {feature}
+        while True:
+            more = {f for f, what in self.features.FEATURES.items()
+                    if out & set(what.needs)} - out
+            if not more:
+                return out
+            out |= more
+
+    def refused(self, message, run):
+        """That `run` stops with an error holding `message`."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            run()
+        self.assertIn(message, " ".join(err.getvalue().split()))
+
+    def test_marks_are_well_formed(self):
+        marked = set()
+        roots = (EOC / "semantics", EOC.parents[1] / "plugins")
+        for path in sorted(p for r in roots for p in r.rglob("*")
+                           if p.suffix in (".eo", ".eos", ".lean", ".smt2")):
+            text = path.read_text()
+            with self.subTest(path=path.name):
+                self.features.select(text, ())
+                self.features.select(text, self.features.FEATURES)
+            marked.update(m[2] for m in map(self.features.MARK.match,
+                                            text.split("\n")) if m)
+        self.assertEqual(marked, set(self.features.FEATURES))
+
+    def test_the_semantics_compile_without_each(self):
+        # What is left names nothing of what is left out: the compiler reports
+        # a name that no file writes.
+        for feature in self.features.FEATURES:
+            without = self.closure(feature)
+            with self.subTest(without=sorted(without)):
+                text = self.compile(without=without)
+                for f in self.features.FEATURES:
+                    said = f"; $eoc-exclude feature {f}\n" in text
+                    self.assertEqual(said, f in without)
+        self.assertNotIn("$eoc-exclude feature", self.compile())
+
+    def test_a_feature_another_needs_is_an_error(self):
+        self.refused("arrays is excluded but",
+                     lambda: self.compile(without=["arrays"]))
+
+    def test_an_unknown_feature_is_an_error(self):
+        self.refused("there is no feature called datatype;",
+                     lambda: self.compile(
+                         "(define-feature datatype :exclude)\n"
+                         + self.shipped()))
+
+    def test_a_symbol_may_say_what_applying_it_is(self):
+        # The cases of a fallback stand after every symbol's and before the
+        # general one of an application, and one of the evaluator evaluates the
+        # terms it binds itself. No other case names the evaluator.
+        given = """
+(section "A binder that is applied")
+(define-symbol lambda ((s <string>) (T SmtType) (F SmtTerm))
+  :typeof none
+  :typeof-fallback ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    (apply (lambda s T x1) x2)
+    ("ite" ("Teq" ($smtx_typeof x2) T) ($smtx_typeof x1) none)
+  :value %s
+  :value-fallback ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    (apply (lambda s T x1) x2)
+    ($smtx_model_eval ("model_push" M s T ($smtx_model_eval M x2)) x1))
+"""
+        text = self.compile(self.shipped() + given % "smt.not_value")
+        self.assertIn("(($smtx_model_eval M ($sm_apply ($sm_lambda s T x1) x2))",
+                      text)
+        self.assertIn("(($smtx_typeof ($sm_apply ($sm_lambda s T x1) x2))",
+                      text)
+        self.refused("is the aggregate this case is a part of",
+                     lambda: self.compile(
+                         self.shipped() + given % "($smtx_model_eval M F)"))
 
 
 class ArgumentsBeforeBuild(unittest.TestCase):

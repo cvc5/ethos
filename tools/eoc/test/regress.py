@@ -34,17 +34,20 @@ moves them, and rightly: a run that means to change the model is a run that
 means to change these. Say so with --update, and what the diff of expected.txt
 then shows is how much of the output that change reached.
 
-Three signatures are compiled, each for one rule, and what each wrote stands
-under a directory of its own so that the two do not write over one another; see
-INPUTS for what the second is there for. The whole-signature path is not
-covered: no signature in this tree is one the semantics the tool ships with
-covers entirely, see `lean --all`, which stops at the first symbol the
-semantics says nothing about.
+Four signatures are compiled, each for one rule, and what each wrote stands
+under a directory of its own so that they do not write over one another; see
+INPUTS for what each is there for. The last is covered entirely by semantics of
+its own, so it is also compiled whole, see WHOLE_RUNS; no other signature here
+is one the semantics covers entirely, and `lean --all` over one stops at the
+first symbol the semantics says nothing about.
+
+What the compiler has to refuse is checked by what it says, see REFUSED.
 """
 
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,12 +63,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 DRIVER = os.path.join(ROOT, 'tools', 'eoc', 'driver.py')
 EXPECTED = os.path.join(HERE, 'expected.txt')
 
-# The semantics every signature here is compiled under.
+# The semantics a signature here is compiled under, where it has none of its
+# own.
 SEMANTICS = os.path.join(HERE, 'semantics.eos')
+PROPOSITIONAL = os.path.join(HERE, 'propositional.eos')
 
-# The signatures a run compiles and the rule each is compiled for. One rule of
-# one signature is what the trimming leaves the stages the most to do with the
-# least to check in.
+# The signatures a run compiles, the rule each is compiled for and the
+# semantics. One rule of one signature is what the trimming leaves the stages
+# the most to do with the least to check in.
 #
 # The second is here for the one thing the first cannot reach. The desugar
 # stage writes the nil predicate of an n-ary symbol itself where the nil is
@@ -80,9 +85,17 @@ SEMANTICS = os.path.join(HERE, 'semantics.eos')
 # rather than its value, so that each target refers to the maximum code point
 # its native layer says (z_max_code_point in plugins/desugar/natives.eos)
 # rather than to the value it has when the signature is compiled.
-INPUTS = ((os.path.join(ROOT, 'tests', 'Booleans-rules.eo'), 'and_intro'),
-          (os.path.join(HERE, 'nary-nil.eo'), 'str_concat_lprefix'),
-          (os.path.join(HERE, 'max-code-point.eo'), 'str_code_point_inv'))
+#
+# The fourth is a propositional calculus, whose semantics leaves out every
+# feature of the embedding, the datatypes among them; the others leave out
+# none. A template that names what a feature writes outside the region of that
+# feature is what it finds.
+INPUTS = ((os.path.join(ROOT, 'tests', 'Booleans-rules.eo'), 'and_intro',
+           SEMANTICS),
+          (os.path.join(HERE, 'nary-nil.eo'), 'str_concat_lprefix', SEMANTICS),
+          (os.path.join(HERE, 'max-code-point.eo'), 'str_code_point_inv',
+           SEMANTICS),
+          (os.path.join(HERE, 'propositional.eo'), 'or_elim', PROPOSITIONAL))
 
 # What a run does: the subcommand, the arguments it takes after the ones they
 # share, and whether it is compiled for one rule or for the whole signature.
@@ -90,6 +103,25 @@ RUNS = (('vc', (), True),
         ('sygus', ('--sygus',), True),
         ('lean', (), True),
         ('eo', ('--natives=eo',), False))
+
+# The runs over the whole of a signature, which only one whose semantics covers
+# it entirely can be given.
+WHOLE_RUNS = (('lean', ('--all',)), ('rust', ()))
+WHOLE = frozenset(('propositional',))
+
+# What the compiler has to refuse: a signature, its semantics, and what the
+# error has to say. A calculus without datatypes declares none, and a name the
+# desugar stage writes a definition of is not the signature's to define.
+REFUSED = (
+    ('(declare-datatypes ((L 0)) (((nl) (cns (hd Bool) (tl L)))))\n'
+     '(declare-rule r ((F Bool)) :premises (F) :conclusion F)\n',
+     PROPOSITIONAL, 'its semantics says the calculus has no datatypes'),
+    ('(program $eo_list_nth ((F Bool))\n'
+     '  :signature (Bool) Bool\n'
+     '  ((($eo_list_nth F) F)))\n'
+     '(declare-rule r ((F Bool)) :premises (F)'
+     ' :conclusion ($eo_list_nth F))\n',
+     PROPOSITIONAL, 'the signature defines $eo_list_nth'))
 
 
 # What the driver calls each of them, where that is not the name above: the
@@ -108,7 +140,7 @@ def name_of(signature):
   return os.path.splitext(os.path.basename(signature))[0]
 
 
-def run(what, extra, signature, target, build_dir, out_dir, cvc5):
+def run(what, extra, signature, target, semantics, build_dir, out_dir, cvc5):
   """Compile one signature one way, saying nothing unless it fails.
 
   `target` is the rule to compile it for, or None where the run is over the
@@ -121,7 +153,7 @@ def run(what, extra, signature, target, build_dir, out_dir, cvc5):
                else ['--skip-cvc5'])
   cmd = [sys.executable, DRIVER, SUBCOMMAND.get(what, what),
          '--build-dir', build_dir, '--final-out-dir', out_dir,
-         '--no-build', *read_back, '--semantics', SEMANTICS,
+         '--no-build', *read_back, '--semantics', semantics,
          *extra, signature, *([target] if target is not None else [])]
   done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
   if done.returncode != 0:
@@ -132,12 +164,69 @@ def run(what, extra, signature, target, build_dir, out_dir, cvc5):
     sys.exit(1)
 
 
+def refused(build_dir):
+  """What of REFUSED the compiler took, or refused saying something else."""
+  wrong = []
+  with tempfile.TemporaryDirectory() as temp:
+    signature = os.path.join(temp, 'refused.eo')
+    for text, semantics, message in REFUSED:
+      with open(signature, 'w', encoding='utf-8') as fh:
+        fh.write(text)
+      done = subprocess.run(
+          [sys.executable, DRIVER, 'lean', '--build-dir', build_dir,
+           '--final-out-dir', os.path.join(temp, 'out'), '--no-build',
+           '--skip-cvc5', '--semantics', semantics, '--all', signature],
+          cwd=ROOT, capture_output=True, text=True)
+      said = ' '.join((done.stdout + done.stderr).split())
+      if done.returncode == 0 or message not in said:
+        wrong.append((message, 'was accepted' if done.returncode == 0
+                      else 'was refused saying something else'))
+  return wrong
+
+
+def undefined(out_dir):
+  """The names of the embedding a Lean output uses and does not define.
+
+  Lean is not run here, and a digest says nothing of a file that names what was
+  trimmed away. Every name of these families is a definition, written by the
+  pipeline or by a template of it, so one that is used is defined in the same
+  output. It is told
+  by the text: a definition is what follows one of the keywords, and a comment
+  is no use of a name.
+  """
+  bad = []
+  for path, _dirs, files in os.walk(out_dir):
+    if os.path.basename(path) != 'lean':
+      continue
+    text = ''
+    for f in sorted(files):
+      if f.endswith('.lean'):
+        with open(os.path.join(path, f), encoding='utf-8') as fh:
+          text += re.sub(r'--.*', '', re.sub(r'(?s)/-.*?-/', '', fh.read()))
+    family = r'((?:native_|__smtx_|__eo_(?:to_smt|prog_|typeof))\w*)'
+    used = set(re.findall(r'(?<![\w.])' + family, text))
+    defined = set(re.findall(
+        r'\b(?:def|abbrev|inductive|structure|theorem|opaque|notation|macro)\s+'
+        + family, text))
+    defined.update(re.findall(r'"' + family + r'"', text))
+    defined.update(re.findall(r'`\(' + family, text))
+    bad.extend((path, name) for name in sorted(used - defined))
+  return bad
+
+
 def digests(out_dir):
   """What every file the run left behind holds, keyed by its path under the
   output tree and named the way a log names one, i.e. with the one separator
-  whatever the machine underneath spells one with."""
+  whatever the machine underneath spells one with.
+
+  A Rust crate is left out: most of it is the runtime, copied as it stands, and
+  what is written of it is checked by compiling it, see
+  plugins/rust_meta/test/run.py. The run over one is here to say it finishes.
+  """
   out = {}
-  for path, _dirs, files in os.walk(out_dir):
+  for path, dirs, files in os.walk(out_dir):
+    if 'rust' in dirs:
+      dirs.remove('rust')
     for f in files:
       full = os.path.join(path, f)
       with open(full, 'rb') as fh:
@@ -209,25 +298,39 @@ def main():
   try:
     report.step('Compiling %s'
                 % ', '.join('%s for %s' % (report.rel(s), t)
-                            for s, t in INPUTS))
+                            for s, t, _ in INPUTS))
     if cvc5 is None:
       report.step('no cvc5 on PATH; the solver files are checked by their '
                   'digest alone', 1)
     else:
       report.step('cvc5 reads back what the solver runs write: %s' % cvc5, 1)
-    for signature, target in INPUTS:
+    for signature, target, semantics in INPUTS:
       # Each signature writes under a directory of its own: what a run
       # publishes stands at a fixed place under the output tree -- `lean/`,
       # `eo.eo` -- so two signatures sharing one would each be checked against
       # what the other left.
       where = os.path.join(out_dir, name_of(signature))
       for what, extra, one_rule in RUNS:
-        run(what, extra, signature, target if one_rule else None,
+        run(what, extra, signature, target if one_rule else None, semantics,
             build_dir, where, cvc5)
+      if name_of(signature) in WHOLE:
+        for what, extra in WHOLE_RUNS:
+          run(what, extra, signature, None, semantics, build_dir,
+              os.path.join(where, 'whole'), cvc5)
     found = digests(out_dir)
+    missing = [(os.path.relpath(p, out_dir), n) for p, n in undefined(out_dir)]
   finally:
     if not keep:
       subprocess.run(['rm', '-rf', out_dir], check=False)
+  for where, name in missing:
+    report.error('%s uses %s, which nothing there defines' % (where, name))
+  if missing:
+    return 1
+  wrong = refused(build_dir)
+  for message, what in wrong:
+    report.error('what has to be refused with "%s" %s' % (message, what))
+  if wrong:
+    return 1
   if a.update:
     write_expected(found)
     report.item(report.rel(EXPECTED), None, '%d files' % len(found))

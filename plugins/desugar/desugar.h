@@ -132,6 +132,11 @@ class Desugar : public StdPlugin
   /** Return whether a source symbol should be omitted from generated output. */
   bool isExcluded(const Expr& e, Kind k) const;
   /**
+   * Refuse a signature that defines a name the templates of this stage define
+   * too, which would otherwise surface as an error about a generated file.
+   */
+  void checkNameCollisions() const;
+  /**
    * The `$emb_UOp<n>` constructors for the index arities of d_indexArities,
    * as the text of the $EO_UOP_DECLS$ hole of the native embedding.
    */

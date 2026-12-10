@@ -9,7 +9,6 @@
 
 #include "desugar_checker.h"
 
-#include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -193,15 +192,8 @@ void DesugarChecker::output(std::ostream& out)
 {
   out << ";; ------------ checker" << std::endl;
   // auto-generate the checker as well
-  const std::string templatePath = "plugins/desugar/eo_desugar_checker.eo";
-  std::ifstream inec(getResourcePath(templatePath));
-  if (!inec.is_open())
-  {
-    EO_FATAL() << "DesugarChecker: failed to open resource " << templatePath;
-  }
-  std::ostringstream ssec;
-  ssec << inec.rdbuf();
-  std::string finalCheckEo = ssec.str();
+  std::string finalCheckEo =
+      readResource("plugins/desugar/eo_desugar_checker.eo");
   replace(finalCheckEo, "$EO_RULE_DEFS$", d_rules.str());
   replace(finalCheckEo, "$EO_INVOKE$", d_ruleInvokes.str());
   replace(finalCheckEo, "$EO_INVOKE_POP$", d_ruleInvokesPop.str());

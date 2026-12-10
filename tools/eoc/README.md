@@ -43,7 +43,9 @@ There are no CPC wrapper scripts in this checkout. Full CPC semantics live in
 Logos at `install/defs/Cpc.eos`, and what CPC adds to SMT-LIB is in Logos's own
 SMT-LIB semantics at `install/defs/smt.eos`; pass both explicitly when compiling CPC
 with the driver. A new calculus can reuse the compiler's existing embedding,
-but operations outside that embedding can require compiler changes.
+but operations outside that embedding can require compiler changes. What of the
+embedding a calculus has no use for, it can leave out, see
+[What a calculus goes without](#what-a-calculus-goes-without).
 
 Whichever calculus it is, it compiles to each of these targets, from one
 description of what its symbols mean:
@@ -76,6 +78,54 @@ change to anything here, and a target is reached by writing configuration
 rather than by writing a compiler, so that is the page to have open. The sets
 are `tools/eoc/semantics/` for what a calculus and SMT-LIB mean, and the
 `.eos` beside each stage under `plugins/` for what that stage is told.
+
+### What a calculus goes without
+
+The embedding carries machinery of its own beside what a signature declares,
+such as what a datatype is and what the values of each theory are. A calculus
+that uses none of some of it says so in its semantics, one line to a feature:
+
+```
+(define-feature datatypes :exclude)
+(define-feature strings :exclude)
+```
+
+| Feature | What is left out | Needs |
+| --- | --- | --- |
+| `datatypes` | datatypes, their constructors, selectors and testers | |
+| `arithmetic` | `Int` and `Real` | |
+| `bitvectors` | `BitVec` | `arithmetic` |
+| `arrays` | `Array`, and the map its values are | |
+| `sets` | `Set` | `arrays` |
+| `strings` | `Seq`, `Char`, `String` and `RegLan` | `arithmetic`, `arrays` |
+
+A feature that is needed by one that is kept cannot be excluded. Everything is
+kept unless a set says otherwise, and excluding nothing writes the same bytes as
+before there were features. What is excluded is absent at every stage: from the
+Lean, the Rust, the verification conditions and the proof parser. The Eunoia
+literals and the `eo::` operations over them stay, since a side condition may
+compute with them whatever the calculus is about.
+
+It is said rather than worked out from the signature because a *proof* can use
+what its signature does not: one may declare a datatype of its own. Without
+`datatypes` the generated checker does not accept such a proof, and a signature
+that declares a datatype, or uses `eo::dt_constructors` or `eo::dt_selectors`,
+is an error.
+
+What belongs to a feature is marked where it is written, in `.eos` files and in
+the templates under `plugins/` alike, by comments of the file's own language:
+
+```
+; $begin datatypes
+...
+; $else datatypes
+... what is written where they are left out, if anything
+; $end datatypes
+```
+
+The features are listed in `compiler/sem_features.py`. An SMT-LIB semantics
+given with `--smt-semantics` needs the same marks before a calculus compiled
+against it can exclude a feature; `semantics/smt.eos` has them.
 
 `tools/eoc/driver.py` is the entrypoint for all of them, and exposes them as
 one documented interface. See [Quick start](#quick-start) to run one, and
@@ -560,15 +610,17 @@ python3 tools/eoc/test/regress.py --update   # take this run as what is written
 ```
 
 The compiler is refactored more often than it is extended, and what a
-refactor has to be is output-preserving. `regress.py` compiles two signatures
-of this tree, `tests/Booleans-rules.eo` and `tools/eoc/test/nary-nil.eo`, each
-for one rule, and compares the digest of every file the runs leave behind --
-stage files and published artifacts alike -- with what is checked in beside it.
+refactor has to be is output-preserving. `regress.py` compiles the signatures of
+this tree that its `INPUTS` lists, each for one rule, and compares the digest of
+every file the runs leave behind -- stage files and published artifacts alike --
+with what is checked in beside it. It also checks that the Lean names no
+definition that was trimmed away, and that inputs the compiler has to refuse are
+refused.
 A run that changed something says which files it changed. CI runs it on every
 push.
 
-The second signature is there for the one thing the first cannot reach: its
-`str.++` has a nil that is not ground, which is what makes the desugar stage
+`tools/eoc/test/nary-nil.eo` is there for what `tests/Booleans-rules.eo` cannot
+reach: its `str.++` has a nil that is not ground, which is what makes the desugar stage
 ask the input's semantics for a nil predicate and so the only thing that
 exercises `inline_called_blocks` in `tools/eoc/driver.py` on a block it has to
 keep.
@@ -581,10 +633,12 @@ semantics*, so a change to `semantics/smt.eos` or to
 run that meant to change the model says so, and the diff of `expected.txt`
 then shows how much of the output that change reached.
 
-The whole-signature path is not covered. No signature in this tree is one the
-semantics the tool ships with covers entirely, so `lean --all` over one stops
-at the first symbol the semantics says nothing about; what covers it is a
-calculus of another tree.
+`tools/eoc/test/propositional.eo` is a calculus over `Bool` alone, whose
+semantics excludes every feature. It is the one signature here that its
+semantics covers entirely, so it is also compiled whole, to Lean and to Rust.
+For the others `lean --all` stops at the first symbol the semantics says nothing
+about; what covers the whole-signature path with every feature is a calculus of
+another tree.
 
 `python3 tools/eoc/compiler/sem_compile.py --check` is the other half: it says
 the generated signatures hold what compiling the configuration writes, and that

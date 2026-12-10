@@ -29,6 +29,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import report  # noqa: E402
+import sem_features  # noqa: E402
 
 
 def die(msg):
@@ -91,14 +92,19 @@ _DELIM = set('()') | set(' \t\r\n') | {';', '"', '|'}
 class Reader:
   """Reads one surface file into forms, each with the comments above it."""
 
-  def __init__(self, text, path='<input>'):
+  def __init__(self, text, path='<input>', numbers=None):
     self.t = text
+    # The line of the file each line of the text was, where some were taken
+    # out of it, see sem_features.select.
+    self.numbers = numbers
     self.n = len(text)
     self.i = 0
     self.path = path
 
   def error(self, msg):
     line = self.t.count('\n', 0, self.i) + 1
+    if self.numbers:
+      line = self.numbers[line - 1]
     raise SyntaxError('%s:%d: %s' % (self.path, line, msg))
 
   def read_all(self):
@@ -221,8 +227,39 @@ def write_text(path, text):
     f.write(text)
 
 
+def read_marked(path):
+  """The text of a file without the regions of the features this run goes
+  without, and the number of each line of it, see sem_features.select."""
+  try:
+    return sem_features.select(read_text(path))
+  except ValueError as err:
+    die('%s:%s' % (path, err))
+
+
 def read_file(path):
-  return Reader(read_text(path), path).read_all()
+  text, numbers = read_marked(path)
+  return Reader(text, path, numbers).read_all()
+
+
+def excluded_features(path):
+  """The features a set says the run is to go without.
+
+  This is asked before anything is compiled, since what it says decides what
+  the files it is compiled against hold, see sem_features.use. So the forms
+  are read for this alone here, and read again as entries of the set where the
+  set is compiled, see read_config.
+  """
+  out = []
+  for _doc, node in Reader(read_text(path), path).read_all():
+    head = node.head()
+    if head is None or not head.is_sym('define-feature'):
+      continue
+    if len(node.items) != 3 or node.items[1].kind != 'sym' \
+            or node.items[2].kind != 'kw' or node.items[2].val != ':exclude':
+      die('%s: a feature is one the run has unless the set says otherwise, so '
+          'what is said of one is (define-feature <name> :exclude)' % path)
+    out.append(node.items[1].val)
+  return out
 
 
 def applied(head, xs):
@@ -816,7 +853,8 @@ def excludes(blocks):
   that stage runs.
   """
   return [(e.name, e.decls.noun) for b in blocks for e in b.entries()
-          if isinstance(e, Symbol) and e.has('exclude')]
+          if isinstance(e, Symbol) and e.has('exclude')
+          and e.decls.noun != 'feature']
 
 
 def rule_args(blocks):
@@ -1031,6 +1069,12 @@ AGGREGATES = {
 }
 
 
+# The one case that does name its aggregate. What a fallback of the evaluator
+# matches it binds as terms, so nothing in it stands for a value already, and
+# which model each term is evaluated in is what such a case is there to say.
+FALLBACK_NAMES = frozenset(('$smtx_model_eval',))
+
+
 def embedded(name, entry, ctx):
   """A `$`-name as the configuration is to write it.
 
@@ -1040,6 +1084,9 @@ def embedded(name, entry, ctx):
   so is naming a native, which the configuration names in quotes, or an
   aggregate, which the place a name stands in already says.
   """
+  if (name in FALLBACK_NAMES and entry.name == name
+      and getattr(entry, 'fallback', False)):
+    return name
   if name in AGGREGATES:
     die('%s: %s is the aggregate this case is a part of, so no case names it: '
         '%s' % (entry.name, name, AGGREGATES[name]))
@@ -1553,6 +1600,11 @@ class Symbol(Entry):
 
   def render(self, ctx, stage='model'):
     model = stage == 'model'
+    if self.decls.noun == 'feature':
+      # What is left out with it is already left out of what is read, and the
+      # head of the generated file is what says so to the stages, see
+      # head_lines in sem_compile.py.
+      return ''
     if self.has('exclude'):
       # The compilation has no place for this one, so instead of a model it
       # says so: the desugar stage reads a directive of the generated file and

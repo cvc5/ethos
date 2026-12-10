@@ -22,6 +22,7 @@ and `%s` in a `stands_for` for the parameter one argument was given. The two
 shapes themselves are at the foot of the file.
 """
 
+import sem_features
 from sem_lang import FAMILY, applied, declared_type, die, fallback_attr
 
 
@@ -810,6 +811,11 @@ METHODS = Shape([], keyword='define-method', noun='method', params=False)
 RULES = Shape([], keyword='define-rule', noun='rule', params=False,
               extra_attrs={'args': 1})
 
+# A part of the embedding the run goes without, which is all that is ever said
+# of one: `(define-feature datatypes :exclude)`. What there is to leave out is
+# listed in sem_features.py, and either set may say it.
+FEATURES = Shape([], keyword='define-feature', noun='feature', params=False)
+
 # One definition of the native layer, i.e. what the generated Lean is written
 # over and no compiler writes. It compiles to nothing of the model: what it
 # says is Lean text, under :lean-impl, which the lean-meta stage is given as a
@@ -967,8 +973,8 @@ TYPES = Shape([TYPE_WF, TYPE_BOUNDED, TYPE_DEFAULT, TYPE_INHABITED], constructor
 
 INPUT_SYMBOLS = Shape([TERM, TYPE, IS_LIST_NIL])
 
-TARGET = Shapes(SYMBOLS, LITERALS, TYPES, VALUES, METHODS)
-INPUT_SET = Shapes(INPUT_SYMBOLS, METHODS, RULES)
+TARGET = Shapes(SYMBOLS, LITERALS, TYPES, VALUES, METHODS, FEATURES)
+INPUT_SET = Shapes(INPUT_SYMBOLS, METHODS, RULES, FEATURES)
 NATIVE_SET = Shapes(NATIVES)
 NATIVE_DECL_SET = Shapes(NATIVE_DECLS, NATIVE_TYPE_DECLS)
 AGGREGATE_SET = Shapes(AGGREGATES, EMBED_DATATYPES)
@@ -1014,10 +1020,14 @@ def embed_constructor(name, entry):
   """
   dt = _EMBED_DATATYPES.get(name)
   if dt is None:
-    die('%s: the embedding has no datatype called %s; it declares %s'
+    without = sem_features.excluded()
+    die('%s: the embedding has no datatype called %s; it declares %s%s'
         % (entry.name, name,
            ', '.join(sorted(_EMBED_DATATYPES)) if _EMBED_DATATYPES
-           else 'none'))
+           else 'none',
+           '; this run goes without %s, so a set has to mark what it writes of '
+           'them, see sem_features.py' % ', '.join(without)
+           if without else ''))
   return Constructor(builds=name,
                      argument={'plain': dt.type},
                      opaque=True,

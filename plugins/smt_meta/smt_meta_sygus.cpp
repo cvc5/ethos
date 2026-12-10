@@ -55,8 +55,13 @@ void SmtMetaSygus::initializeGrammars()
       << "re.all re.none (str.to_re G_String) (re.union G_RegLan G_RegLan)";
   tmp = allocateGrammar("G_Int_C", "Int");
   tmp->d_rules << "1 (+ G_Int_C 1)";
-  tmp = allocateGrammar("G_Rat", "Rat");
-  tmp->d_rules << "0.0 (/ G_Int_C G_Int_C) (- (/ G_Int_C G_Int_C))";
+  if (hasFeature("arithmetic"))
+  {
+    // The other sorts are SMT-LIB's or the template's, but Rat is a native of
+    // the literal Rational, so it is declared only where that is.
+    tmp = allocateGrammar("G_Rat", "Rat");
+    tmp->d_rules << "0.0 (/ G_Int_C G_Int_C) (- (/ G_Int_C G_Int_C))";
+  }
   tmp = allocateGrammar("G_String", "String");
   tmp->d_rules << "\"\" (str.++ G_String \"A\") (str.++ G_String \"B\")";
   tmp = allocateGrammar("G_Nat", "Nat");

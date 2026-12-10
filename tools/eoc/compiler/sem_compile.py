@@ -47,11 +47,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import report  # noqa: E402
+import sem_features  # noqa: E402
 import sem_target  # noqa: E402
 from sem_lang import (aggregate_programs, counts,  # noqa: E402
                       defined_names, die, rule_args,
-                      excludes, lean_clauses, read_config, read_macros,
-                      read_text, read_vocabulary, smt_type, write_text)
+                      excluded_features, excludes, lean_clauses, read_config,
+                      read_macros, read_marked, read_text, read_vocabulary,
+                      smt_type, write_text)
 
 # The project directory of the compiler, tools/eoc: the semantics it ships
 # and the files a run writes are its, not this file's directory.
@@ -319,6 +321,11 @@ class Ctx:
 
   def check(self):
     if self.missing:
+      without = sem_features.excluded()
+      if without:
+        # What a feature left out writes is missing as a misspelling is.
+        self.missing.append('this run goes without %s, so nothing of them is '
+                            'there to name' % ', '.join(without))
       die('\n            '.join(self.missing))
 
 
@@ -666,6 +673,10 @@ def head_lines(config, blocks):
   names.
   """
   out = []
+  # A feature is left out of everything the run compiles whichever set said
+  # so, so each file says it.
+  for name in sem_features.excluded():
+    out.append('; $eoc-exclude feature %s' % name)
   for name, kind in config.excludes:
     out.append('; $eoc-exclude %s %s' % (kind, name))
   # What a proof rule asks of its arguments, which is said to the eoc driver
@@ -775,7 +786,7 @@ def read_embed_datatypes(path=AGGREGATE_CONFIG):
   has to be one the template has, and a name has to be a type of the embedding,
   since that is what a constructor of one returns.
   """
-  template = read_text(AGGREGATE_TEMPLATE)
+  template = read_marked(AGGREGATE_TEMPLATE)[0]
   out = {}
   for b in read_config([path], sem_target.AGGREGATE_SET):
     for e in b.entries():
@@ -827,7 +838,7 @@ def read_aggregates(sets=AGGREGATE_SETS):
   """
   out, cases, markers = {}, {}, {}
   for path, template_path, stage in sets:
-    template = read_text(template_path)
+    template = read_marked(template_path)[0]
     model = stage == 'model'
     for b in read_config([path], sem_target.AGGREGATE_SET):
       for e in b.entries():
@@ -1079,7 +1090,7 @@ def template_forward_decls(path):
   helper whose body the configuration writes. See the forward declarations in
   plugins/model_smt/model_smt.eo.
   """
-  return set(FWD_RE.findall(read_text(path)))
+  return set(FWD_RE.findall(read_marked(path)[0]))
 
 
 def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
@@ -1392,15 +1403,35 @@ def compile_native(layer):
   return config
 
 
-def compile_to_files(sets=SHIPPED, out_dir=None):
+def use_features(sets, without=()):
+  """Say what the run goes without: what its sets say, and `without` as well.
+
+  It comes before anything else is read, the templates included, since every
+  file is read without what is left out; so what an earlier compilation read
+  is forgotten.
+  """
+  global _NATIVES, _AGGREGATES
+  names = list(without)
+  for path, _is_target in sets:
+    names.extend(excluded_features(path))
+  wrong = sem_features.use(names)
+  if wrong is not None:
+    die(wrong)
+  _NATIVES = _AGGREGATES = None
+
+
+def compile_to_files(sets=SHIPPED, out_dir=None, without=()):
   """Compile each set and write what it compiles to, where it changed.
 
   This is what tools/eoc/driver.py calls before the model-smt stage. `sets` is
   (path, is_target) pairs, see compile_all. It gives back what each set
   compiled to, in the order `written` gives them -- its signature in the deep
   embedding, its termination clauses, and what it says to the desugar stage
-  where it says anything -- so the caller need not know the layout.
+  where it says anything -- so the caller need not know the layout. `without`
+  is the features to leave out beside those the sets say, which a caller that
+  reads a signature already compiled without some has to give.
   """
+  use_features(sets, without)
   out = {}
   # The natives of the embedding, which every set is compiled against and no
   # option names another of.
@@ -1458,6 +1489,7 @@ def main():
   sets += [(p, False) for p in a.semantics]
   sets += [(p, True) for p in a.smt_semantics]
   sets = sets or list(SHIPPED)
+  use_features(sets)
   # What the sets are named by in a line of the log: the directory they share
   # where they share one, so that a line names the file rather than the way to
   # it, see report.rel.

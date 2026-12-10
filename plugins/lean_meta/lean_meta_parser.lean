@@ -62,6 +62,7 @@ inverses, e.g. `parserTermBuild (parserTermView t) = t`, so a change to one
 side must be made to the other.
 -/
 
+-- $begin datatypes
 private def parserConsView : DatatypeCons → List Term
   | .unit => []
   | .cons t c => t :: parserConsView c
@@ -85,24 +86,34 @@ private def parserDatatypeBuild : List (List Term) → Datatype
 private def parserDeclBuild : Logos.Parser.DatatypeBlock Term native_String → DatatypeDecl
   | [] => .nil
   | (s, d) :: dd => .cons s (parserDatatypeBuild d) (parserDeclBuild dd)
+-- $end datatypes
 
 private def parserTermView : Term → Logos.Parser.DatatypeTermView Term native_String
   | .Apply f a => .apply f a
+  -- $begin datatypes
   | .DatatypeTypeRef p => .ref p
   | .DatatypeType s dd => .datatype s (parserDeclView dd)
   | .DtcAppType t u => .constructorType t u
   | .DtCons s dd i => .constructor s (parserDeclView dd) i
   | .DtSel s dd i j => .selector s (parserDeclView dd) i j
+  -- $end datatypes
 $LEAN_PARSER_INDEXED_VIEW$
   | t => .atom t
 
 private def parserTermBuild : Logos.Parser.DatatypeTermView Term native_String → Term
   | .apply f a => .Apply f a
+  -- $begin datatypes
   | .ref p => .DatatypeTypeRef p
   | .datatype s dd => .DatatypeType s (parserDeclBuild dd)
   | .constructorType t u => .DtcAppType t u
   | .constructor s dd i => .DtCons s (parserDeclBuild dd) i
   | .selector s dd i j => .DtSel s (parserDeclBuild dd) i j
+  -- $else datatypes
+  -- The calculus has no datatypes, so what a proof that declares one builds is
+  -- no term of it, and the checker accepts nothing about what is none.
+  | .ref _ | .datatype _ _ | .constructorType _ _ | .constructor _ _ _
+  | .selector _ _ _ _ => .Stuck
+  -- $end datatypes
   | .indexed rebuild index => rebuild index
   | .atom t => t
 

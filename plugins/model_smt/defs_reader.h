@@ -214,6 +214,19 @@ class DefsFile
   {
     return d_embedDatatypes;
   }
+  /** Whether a block of the file defines name. */
+  bool defines(const std::string& name) const
+  {
+    return d_owner.find(name) != d_owner.end();
+  }
+  /**
+   * The features of the embedding the file was compiled without, which its
+   * head says as `; $eoc-exclude feature <name>`.
+   */
+  const std::set<std::string>& getExcludedFeatures() const
+  {
+    return d_excludedFeatures;
+  }
   /** The programs written over values it declares, see DefsHelper. */
   const std::vector<DefsHelper>& getHelpers() const { return d_helpers; }
   /**
@@ -269,6 +282,8 @@ class DefsFile
   std::vector<DefsEmbedDatatype> d_embedDatatypes;
   /** The same, for the programs written over values. */
   std::vector<DefsHelper> d_helpers;
+  /** See getExcludedFeatures. */
+  std::set<std::string> d_excludedFeatures;
   /** The block that defines each name. */
   std::map<std::string, size_t> d_owner;
 };

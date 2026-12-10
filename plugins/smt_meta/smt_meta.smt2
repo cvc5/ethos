@@ -16,20 +16,36 @@ $NATIVE_DEFS$
 ;   considered.
 ;   We require a mutually recursive datatype, since these are
 ;   inter-dependent.
+; $begin strings
 ; regular language values are the builtin SMT-LIB sort
 (define-sort SmtRegLan () RegLan)
+; $end strings
 ; an identifier of a value the model is free to choose, which the sets of
 ; identifiers below are of and the values of the datatypes below hold
 (define-sort ModelId () Real)
 
 (declare-datatypes
-  ((eo.Term 0) (DatatypeDecl 0)  (Datatype 0) (DatatypeCons 0)
-   (vsm.Value 0) (msm.Map 0) (ssm.Seq 0) (sm.Term 0) (tsm.Type 0)
-   (SmtDatatypeDecl 0) (SmtDatatype 0) (SmtDatatypeCons 0) (SmtBindings 0))
+  ((eo.Term 0)
+   ; $begin datatypes
+   (DatatypeDecl 0) (Datatype 0) (DatatypeCons 0)
+   ; $end datatypes
+   (vsm.Value 0)
+   ; $begin arrays
+   (msm.Map 0)
+   ; $end arrays
+   ; $begin strings
+   (ssm.Seq 0)
+   ; $end strings
+   (sm.Term 0) (tsm.Type 0)
+   ; $begin datatypes
+   (SmtDatatypeDecl 0) (SmtDatatype 0) (SmtDatatypeCons 0)
+   ; $end datatypes
+   (SmtBindings 0))
   (
   (
 $SM_EO_TERM_DECL$
   )
+  ; $begin datatypes
   (
   (edd.nil)
   (edd.cons (edd.cons.arg1 String) (edd.cons.arg2 Datatype) (edd.cons.arg3 DatatypeDecl))
@@ -42,21 +58,27 @@ $SM_EO_TERM_DECL$
   (edtc.unit)
   (edtc.cons (edtc.cons.arg1 eo.Term) (edtc.cons.arg2 DatatypeCons))
   )
+  ; $end datatypes
   (
 $SM_VALUE_DECL$
   )
+  ; $begin arrays
   (
 $SM_MAP_DECL$
   )
+  ; $end arrays
+  ; $begin strings
   (
 $SM_SEQ_DECL$
   )
+  ; $end strings
   (
 $SM_TERM_DECL$
   )
   (
 $SM_TYPE_DECL$
   )
+  ; $begin datatypes
   (
   (dd.nil)
   (dd.cons (dd.cons.arg1 String) (dd.cons.arg2 SmtDatatype) (dd.cons.arg3 SmtDatatypeDecl))
@@ -69,6 +91,7 @@ $SM_TYPE_DECL$
   (dtc.unit)
   (dtc.cons (dtc.cons.arg1 tsm.Type) (dtc.cons.arg2 SmtDatatypeCons))
   )
+  ; $end datatypes
   ; the bindings of a let
   (
   (sbd.nil)
@@ -134,8 +157,6 @@ $NATIVE_EMBED_DEFS$
 (declare-fun model_push_bindings (SmtModel SmtModel SmtBindings) SmtModel)
 (declare-fun eval_bind (SmtModel SmtBindings sm.Term) vsm.Value)
 (declare-fun eval_fun_apply (SmtModel ModelId tsm.Type tsm.Type vsm.Value) vsm.Value)
-; whether two (e.g. map) value are extensionally equal
-(declare-fun veq_ext (msm.Map msm.Map) Bool)
 
 ;;; Relevant definitions
 
@@ -234,19 +255,8 @@ $SM_DEFS$
   :pattern ((eval_bind M bs F))))
   :named smtx.tbind.def))
 
-; whether two map values are extensionally equal
-(assert (! (forall ((v1 msm.Map) (v2 msm.Map))
-  (! (= (veq_ext v1 v2)
-        (forall ((i vsm.Value)) (= ($smtx_map_lookup v1 i) ($smtx_map_lookup v2 i))))
-  :pattern ((veq_ext v1 v2))))
-  :named smtx.veq_ext.def))
-
-; FIXME
-;(assert (! (forall ((v1 msm.Map) (v2 msm.Map))
-;  (! (= (eval_map_diff v1 v2)
-;        (forall ((i vsm.Value)) (= ($smtx_map_lookup v1 i) ($smtx_map_lookup v2 i))))
-;  :pattern ((veq_ext v1 v2))))
-;  :named smtx.veq_ext.def))
+; $ FIXME: eval_map_diff is declared by plugins/smt_meta/smt-vc.eos and no
+; $ axiom says what it is.
 
 ;;; What a verification condition asks of the model
 

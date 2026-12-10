@@ -99,6 +99,21 @@ void ModelSmt::loadDefs()
     EO_FATAL() << "ModelSmt: could not read the signature of the input at "
                << d_defsFile;
   }
+  // The two files say which features they were compiled without, and what they
+  // leave out the template has to leave out as well, so the stage has to have
+  // been told the same.
+  for (const DefsFile* defs : {&d_smtDefs, &d_inputDefs})
+  {
+    for (const std::string& f : defs->getExcludedFeatures())
+    {
+      if (hasFeature(f))
+      {
+        EO_FATAL() << "ModelSmt: the semantics was compiled without " << f
+                   << ", so this stage has to be given --without=" << f
+                   << ", as every stage does; see tools/eoc/driver.py";
+      }
+    }
+  }
   // The blocks the input needs are the ones of a symbol it declares, together
   // with the ones those name, see DefsFile::select.
   std::set<std::string> syms;
@@ -109,7 +124,11 @@ void ModelSmt::loadDefs()
   // The transformation of a symbol names the constructor of what it denotes,
   // which is a block of the other file, so what the one needs of the other is
   // taken as well.
-  std::vector<const DefsBlock*> in = d_inputDefs.select(syms);
+  //
+  // Which names of a datatype are the calculus's own is asked by the template,
+  // so the program that says so is needed whatever the input declares.
+  const std::string reservedName = "$eo_to_smt_reserved_datatype_name";
+  std::vector<const DefsBlock*> in = d_inputDefs.select(syms, {reservedName});
   std::vector<const DefsBlock*> blocks =
       d_smtDefs.select(syms, d_inputDefs.externalUses(in));
   blocks.insert(blocks.end(), in.begin(), in.end());
@@ -231,6 +250,17 @@ void ModelSmt::loadDefs()
       d_eoToSmtAux << f << std::endl;
     }
   }
+  // A calculus that keeps no datatype name for itself says nothing of them.
+  if (hasFeature("datatypes") && !d_inputDefs.defines(reservedName))
+  {
+    d_eoToSmtAux << "(program " << reservedName << " ((s $native_String))"
+                 << std::endl
+                 << "  :signature ($native_String) $native_Bool" << std::endl
+                 << "  (" << std::endl
+                 << "  ((" << reservedName << " s) $native_false)" << std::endl
+                 << "  )" << std::endl
+                 << ")" << std::endl;
+  }
 }
 
 void ModelSmt::finalize()
@@ -262,20 +292,7 @@ void ModelSmt::finalize()
   // the final input to smt-meta.
 
   // now, go back and compile *.eo for the proof rules
-  const std::string templatePath =
-      getResourcePath("plugins/model_smt/model_smt.eo");
-  std::ifstream ins(templatePath);
-  if (!ins.is_open())
-  {
-    EO_FATAL() << "ModelSmt: failed to open resource " << templatePath;
-  }
-  std::ostringstream sss;
-  sss << ins.rdbuf();
-  if (ins.bad())
-  {
-    EO_FATAL() << "ModelSmt: failed to read resource " << templatePath;
-  }
-  std::string finalSmt = sss.str();
+  std::string finalSmt = readResource("plugins/model_smt/model_smt.eo");
   // What the signatures said about their symbols, each at the marker the
   // aggregate it belongs to names, and after those the cases a signature gave
   // the aggregate itself. A marker no block wrote anything at is

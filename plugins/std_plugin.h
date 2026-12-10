@@ -38,6 +38,14 @@ class StdPlugin : public Plugin
   StdPlugin(State& s);
   ~StdPlugin();
 
+  /**
+   * Leave a feature of the embedding out of every template this process
+   * reads, see readResource. It is a setting of the process, as the paths of
+   * the resources are, and has to be made before a plugin is created. Every
+   * stage of a pipeline is given the same ones.
+   */
+  static void excludeFeature(const std::string& name);
+
  protected:
   /** Allocate a fresh type variable */
   Expr allocateTypeVariable();
@@ -83,6 +91,22 @@ class StdPlugin : public Plugin
   static std::string getResourcePath(const std::string& relativePath);
   /** Get a path relative to the generated output root */
   static std::string getOutputPath(const std::string& relativePath);
+  /** Whether a feature of the embedding is left in, see excludeFeature. */
+  static bool hasFeature(const std::string& name);
+  /**
+   * Fail, saying that what, which the input has, is of a feature its semantics
+   * leaves out.
+   */
+  static void reportExcluded(const std::string& feature,
+                             const std::string& what);
+  /**
+   * Read a template, without the regions of the features left out, see
+   * selectFeatures. Every template is read through this, so that one that
+   * marks a region is never read with the region in by mistake.
+   */
+  static std::string readResource(const std::string& relativePath);
+  /** The features left out, see excludeFeature. */
+  static std::set<std::string> s_excludedFeatures;
   /** Copy a static resource into the generated output tree */
   static void copyResourceToOutput(const std::string& relativePath);
 

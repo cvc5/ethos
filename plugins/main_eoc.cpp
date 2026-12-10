@@ -175,6 +175,16 @@ int main(int argc, char* argv[])
       leanConfigFile = arg.substr(14);
       continue;
     }
+    if (arg.compare(0, 10, "--without=") == 0)
+    {
+      // A feature of the embedding the compilation is to leave out, e.g.
+      // datatypes: what the templates of the plugins write for it is not
+      // written. The semantics files are what say which, and
+      // tools/eoc/driver.py gives every stage of a pipeline the same ones,
+      // see tools/eoc/compiler/sem_features.py.
+      StdPlugin::excludeFeature(arg.substr(10));
+      continue;
+    }
     if (arg.compare(0, 16, "--rust-no-cache=") == 0)
     {
       // A program the rust-meta plugin is not to cache the results of,
