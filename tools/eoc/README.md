@@ -120,8 +120,8 @@ parser. The generated checker then does not accept a proof that declares a
 datatype, and a signature that declares one, or uses `eo::dt_constructors` or
 `eo::dt_selectors`, is an error.
 
-What belongs to a feature is marked where it is written, in `.eos` files and in
-the templates under `plugins/` alike, by comments of the file's own language:
+What the embedding has of a feature is marked in the templates under `plugins/`,
+by comments of the file's own language:
 
 ```
 ; $begin datatypes
@@ -131,9 +131,10 @@ the templates under `plugins/` alike, by comments of the file's own language:
 ; $end datatypes
 ```
 
-The features are listed in `compiler/sem_features.py`. An SMT-LIB semantics
-given with `--smt-semantics` needs the same marks before a calculus compiled
-against it can exclude a feature; `semantics/smt.eos` has them.
+A semantics file has no marks. What it says of datatypes is taken by need, as a
+theory is, and nothing needs it where they are excluded. An entry that says
+`:keep` is needed always, so one over datatypes must not say it. The features are
+listed in `compiler/sem_features.py`.
 
 `tools/eoc/driver.py` is the entrypoint for all of them, and exposes them as
 one documented interface. See [Quick start](#quick-start) to run one, and

@@ -94,17 +94,25 @@ class StdPlugin : public Plugin
   /** Whether a feature of the embedding is left in, see excludeFeature. */
   static bool hasFeature(const std::string& name);
   /**
-   * Fail, saying that what, which the input has, is of a feature its semantics
-   * leaves out.
+   * Fail, saying of the input what said does, e.g. "The signature has X", and
+   * that this is of a feature its semantics leaves out.
    */
   static void reportExcluded(const std::string& feature,
-                             const std::string& what);
+                             const std::string& said);
   /**
    * Read a template, without the regions of the features left out, see
    * selectFeatures. Every template is read through this, so that one that
    * marks a region is never read with the region in by mistake.
    */
   static std::string readResource(const std::string& relativePath);
+  /**
+   * The names that a template defines only where a feature that is left out is
+   * kept, each with that feature.
+   */
+  static std::map<std::string, std::string> excludedNames(
+      const std::string& relativePath);
+  /** The text of a template as it stands, marks and all. */
+  static std::string readWhole(const std::string& relativePath);
   /** The features left out, see excludeFeature. */
   static std::set<std::string> s_excludedFeatures;
   /** Copy a static resource into the generated output tree */

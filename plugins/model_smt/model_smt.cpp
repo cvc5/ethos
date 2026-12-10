@@ -199,15 +199,37 @@ void ModelSmt::loadDefs()
   {
     d_spliced.insert(a.d_into);
   }
+  // One form of a block, without the cases that match what is not taken. What
+  // is left of it can name nothing that the template has only with a feature
+  // that the calculus goes without.
+  const std::map<std::string, std::string> excluded =
+      excludedNames("plugins/model_smt/model_smt.eo");
+  auto said = [&](const DefsBlock* b, const std::string& form) {
+    const std::string ret = selection.prune(form);
+    if (!excluded.empty())
+    {
+      for (const std::string& n : namesIn(ret))
+      {
+        std::map<std::string, std::string>::const_iterator it =
+            excluded.find(n);
+        if (it != excluded.end())
+        {
+          reportExcluded(it->second,
+                         "The semantics of " + selection.firstNeeding(b)->d_sym
+                             + " needs " + n);
+        }
+      }
+    }
+    return ret;
+  };
   // What a block says about the model, at the markers it is to be written at.
-  // A case that matches what is not taken is left out of it.
-  auto emitAt = [this, &selection](const DefsBlock* b) {
+  auto emitAt = [this, &said](const DefsBlock* b) {
     for (const std::pair<const std::string, std::vector<std::string>>& at :
          b->d_at)
     {
       for (const std::string& form : at.second)
       {
-        const std::string l = selection.prune(form);
+        const std::string l = said(b, form);
         if (!l.empty())
         {
           d_at[at.first] << (d_spliced.count(at.first) != 0 ? "  " : "") << l
@@ -220,7 +242,7 @@ void ModelSmt::loadDefs()
     {
       for (const std::string& form : at.second)
       {
-        const std::string l = selection.prune(form);
+        const std::string l = said(b, form);
         if (!l.empty())
         {
           d_last[at.first] << "  " << l << std::endl;
@@ -291,15 +313,15 @@ void ModelSmt::loadDefs()
   {
     for (const std::string& f : b->d_helperProgs)
     {
-      d_helperProgs << selection.prune(f) << std::endl;
+      d_helperProgs << said(b, f) << std::endl;
     }
     for (const std::string& f : b->d_canonicalAux)
     {
-      d_smtCanonicalAux << selection.prune(f) << std::endl;
+      d_smtCanonicalAux << said(b, f) << std::endl;
     }
     for (const std::string& f : b->d_eoAux)
     {
-      d_eoToSmtAux << selection.prune(f) << std::endl;
+      d_eoToSmtAux << said(b, f) << std::endl;
     }
   }
   // A calculus that keeps no datatype name for itself says nothing of them.

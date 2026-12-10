@@ -127,19 +127,24 @@ REACHED = {
         'SmtType': 'None Bool Int Datatype TypeRef USort FunType DtcAppType',
         'SmtValue': 'NotValue Boolean Numeral Fun UValue DtCons Apply'}}
 
-# What the compiler has to refuse: a signature, its semantics, and what the
-# error has to say. A calculus without datatypes declares none, and a name the
-# desugar stage writes a definition of is not the signature's to define.
+# What the compiler has to refuse: a signature, its semantics, what that says
+# beside, and what the error has to say. A calculus without datatypes declares
+# none and means nothing by one, and a name the desugar stage writes a
+# definition of is not the signature's to define.
 REFUSED = (
     ('(declare-datatypes ((L 0)) (((nl) (cns (hd Bool) (tl L)))))\n'
      '(declare-rule r ((F Bool)) :premises (F) :conclusion F)\n',
-     PROPOSITIONAL, 'its semantics says the calculus has no datatypes'),
+     PROPOSITIONAL, '', 'the semantics says the calculus has no datatypes'),
+    ('(declare-const T Type)\n'
+     '(declare-rule r ((F Bool)) :premises (F) :conclusion F)\n',
+     PROPOSITIONAL, '(define-symbol T () :type (Datatype "str_at_sign" $dd_nil))\n',
+     'The semantics of T needs '),
     ('(program $eo_list_nth ((F Bool))\n'
      '  :signature (Bool) Bool\n'
      '  ((($eo_list_nth F) F)))\n'
      '(declare-rule r ((F Bool)) :premises (F)'
      ' :conclusion ($eo_list_nth F))\n',
-     PROPOSITIONAL, 'the signature defines $eo_list_nth'))
+     PROPOSITIONAL, '', 'the signature defines $eo_list_nth'))
 
 
 # What the driver calls each of them, where that is not the name above: the
@@ -187,13 +192,17 @@ def refused(build_dir):
   wrong = []
   with tempfile.TemporaryDirectory() as temp:
     signature = os.path.join(temp, 'refused.eo')
-    for text, semantics, message in REFUSED:
+    given = os.path.join(temp, 'refused.eos')
+    for text, semantics, more, message in REFUSED:
       with open(signature, 'w', encoding='utf-8') as fh:
         fh.write(text)
+      shutil.copyfile(semantics, given)
+      with open(given, 'a', encoding='utf-8') as fh:
+        fh.write(more)
       done = subprocess.run(
           [sys.executable, DRIVER, 'lean', '--build-dir', build_dir,
            '--final-out-dir', os.path.join(temp, 'out'), '--no-build',
-           '--skip-cvc5', '--semantics', semantics, '--all', signature],
+           '--skip-cvc5', '--semantics', given, '--all', signature],
           cwd=ROOT, capture_output=True, text=True)
       said = ' '.join((done.stdout + done.stderr).split())
       if done.returncode == 0 or message not in said:

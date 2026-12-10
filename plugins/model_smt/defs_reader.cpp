@@ -646,22 +646,25 @@ DefsSelection::DefsSelection(const std::vector<const DefsFile*>& files,
     : d_files(files)
 {
   std::vector<const DefsBlock*> todo;
-  auto take = [&](const DefsBlock* b) {
+  // Take b, which by needs, or which is needed whatever a block says.
+  auto take = [&](const DefsBlock* b, const DefsBlock* by) {
     if (b != nullptr && d_taken.insert(b).second)
     {
+      d_neededBy[b] = by;
       todo.push_back(b);
     }
   };
-  auto takeOwners = [&](const std::set<std::string>& uses) {
+  auto takeOwners = [&](const std::set<std::string>& uses,
+                        const DefsBlock* by) {
     for (const std::string& u : uses)
     {
-      take(ownerOf(u));
+      take(ownerOf(u), by);
       // and what it names where it is a native, which is in no block
       for (const DefsFile* f : d_files)
       {
         for (const std::string& n : f->namedByNative(u))
         {
-          take(ownerOf(n));
+          take(ownerOf(n), by);
         }
       }
     }
@@ -672,31 +675,32 @@ DefsSelection::DefsSelection(const std::vector<const DefsFile*>& files,
     {
       if (b.d_keep || syms.count(b.d_sym) != 0)
       {
-        take(&b);
+        take(&b, nullptr);
       }
     }
   }
-  takeOwners(names);
-  // The cases that match something not taken so far, which may be later.
-  std::vector<const DefsCase*> waiting;
+  takeOwners(names, nullptr);
+  // The cases that match something not taken so far, which may be later, each
+  // with the block it is of.
+  std::vector<std::pair<const DefsCase*, const DefsBlock*>> waiting;
   while (!todo.empty())
   {
     while (!todo.empty())
     {
       const DefsBlock* b = todo.back();
       todo.pop_back();
-      takeOwners(b->d_needs);
+      takeOwners(b->d_needs, b);
       for (const DefsCase& c : b->d_cases)
       {
-        waiting.push_back(&c);
+        waiting.emplace_back(&c, b);
       }
     }
-    std::vector<const DefsCase*> still;
-    for (const DefsCase* c : waiting)
+    std::vector<std::pair<const DefsCase*, const DefsBlock*>> still;
+    for (const std::pair<const DefsCase*, const DefsBlock*>& c : waiting)
     {
-      if (applies(c->d_matches))
+      if (applies(c.first->d_matches))
       {
-        takeOwners(c->d_uses);
+        takeOwners(c.first->d_uses, c.second);
       }
       else
       {
@@ -727,6 +731,18 @@ const DefsBlock* DefsSelection::ownerOf(const std::string& name) const
     }
   }
   return nullptr;
+}
+
+const DefsBlock* DefsSelection::firstNeeding(const DefsBlock* b) const
+{
+  for (std::map<const DefsBlock*, const DefsBlock*>::const_iterator it =
+           d_neededBy.find(b);
+       it != d_neededBy.end() && it->second != nullptr;
+       it = d_neededBy.find(b))
+  {
+    b = it->second;
+  }
+  return b;
 }
 
 bool DefsSelection::takes(const std::string& name) const

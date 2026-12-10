@@ -135,8 +135,9 @@ std::string dropResourceNotes(const std::string& text);
  * same thing it would say without them wherever nothing is excluded. name is
  * what an error calls the template.
  *
- * tools/eoc/compiler/sem_features.py reads the same marks, of the templates
- * and of the semantics files, and says which features there are.
+ * tools/eoc/compiler/sem_features.py says which features there are. Only the
+ * templates have marks: what a semantics file says of a feature is taken by
+ * need, see DefsSelection in plugins/model_smt/defs_reader.h.
  */
 std::string selectFeatures(const std::string& text,
                            const std::set<std::string>& excluded,

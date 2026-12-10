@@ -154,7 +154,6 @@
   :own-into  $SMT_VALUE_CONSTRUCTORS$
   :ordered)
 
-; $begin datatypes
 ; The three a datatype declaration is built from: the arguments of one
 ; constructor, the constructors of one datatype, and the datatypes of one
 ; declare-datatypes block.
@@ -175,7 +174,6 @@
   :macro     $dd_
   :own-into  $SMT_VALUE_CONSTRUCTORS$
   :ordered)
-; $end datatypes
 
 ; The bindings of a let, each a name, the type it is declared with and the
 ; term it is bound to. A binder of the target that binds several variables at

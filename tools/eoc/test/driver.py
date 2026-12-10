@@ -5,6 +5,7 @@ from pathlib import Path
 import contextlib
 import importlib.util
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -184,27 +185,34 @@ class Features(unittest.TestCase):
             run()
         self.assertIn(message, " ".join(err.getvalue().split()))
 
-    def test_marks_are_well_formed(self):
+    def test_marks_are_of_a_feature(self):
+        # The plugins read the marks, and one that no run excludes would be
+        # passed over there. A semantics file needs none.
+        mark = re.compile(r"(?m)^\s*(?:;|--|//)\s+\$(?:begin|else|end)\b(.*)$")
         marked = set()
-        roots = (EOC / "semantics", EOC.parents[1] / "plugins")
-        for path in sorted(p for r in roots for p in r.rglob("*")
-                           if p.suffix in (".eo", ".eos", ".lean", ".smt2")):
-            text = path.read_text()
-            with self.subTest(path=path.name):
-                self.features.select(text, ())
-                self.features.select(text, self.features.FEATURES)
-            marked.update(m[2] for m in map(self.features.MARK.match,
-                                            text.split("\n")) if m)
+        for path in sorted((EOC.parents[1] / "plugins").rglob("*")):
+            if path.suffix in (".eo", ".eos", ".lean", ".smt2"):
+                of = {m.strip() for m in mark.findall(path.read_text())}
+                if path.suffix == ".eos":
+                    self.assertEqual(of, set(), path.name)
+                marked |= of
         self.assertEqual(marked, set(self.features.FEATURES))
 
-    def test_the_semantics_compile_without_each(self):
-        # What is left names nothing of what is left out: the compiler reports
-        # a name that no file writes.
+    def test_the_head_says_what_is_excluded(self):
+        # What a set compiles to is otherwise the same: the stages are what
+        # leave a feature out. The heading names the file, which is another
+        # each time.
+        def said_of(text):
+            return [line for line in
+                    text[text.index("; $eoc-"):].split("\n") if line != ";"]
+        whole = said_of(self.compile())
+        self.assertFalse([l for l in whole if "$eoc-exclude feature" in l])
         for feature in self.features.FEATURES:
             with self.subTest(without=feature):
-                text = self.compile(without=[feature])
-                self.assertIn(f"; $eoc-exclude feature {feature}\n", text)
-        self.assertNotIn("$eoc-exclude feature", self.compile())
+                said = f"; $eoc-exclude feature {feature}"
+                text = said_of(self.compile(without=[feature]))
+                self.assertIn(said, text)
+                self.assertEqual([l for l in text if l != said], whole)
 
     def test_a_theory_is_no_feature(self):
         self.refused("there is no feature called arrays;",

@@ -46,7 +46,7 @@ structure. The implementation is shared between these files:
 | [`sem_lang.py`](../compiler/sem_lang.py) | Read forms and macros, bind names and cast terms between levels. |
 | [`sem_target.py`](../compiler/sem_target.py) | Shapes of generated programs, parameters and aggregate cases. |
 | [`sem_compile.py`](../compiler/sem_compile.py) | Select sets, render files and check dependencies. |
-| [`sem_features.py`](../compiler/sem_features.py) | The SMT-LIB features a calculus may exclude, and the regions marked as theirs. |
+| [`sem_features.py`](../compiler/sem_features.py) | The SMT-LIB features a calculus may exclude. |
 | [`model_smt.eos`](../../../plugins/model_smt/model_smt.eos) | Model aggregate names, template markers and constructor families. |
 | [`desugar.eos`](../../../plugins/desugar/desugar.eos) | Programs supplied to the desugar stage. |
 | [`model_smt.eo`](../../../plugins/model_smt/model_smt.eo) | SMT term/type/value embedding and aggregate templates. |
@@ -68,16 +68,16 @@ text rather than in a block, so the compiler reads those names off the text and
 writes them in the head of each generated file, as `$eoc-native` lines.
 
 A feature is a part of the SMT-LIB language itself, such as datatypes, that a
-proof can use whatever its signature declares. A template or a set marks what
-belongs to one, and a calculus may exclude it, see
-[What a calculus goes without](../README.md#what-a-calculus-goes-without). Two
-readers take the marks: `select` in
-[`sem_features.py`](../compiler/sem_features.py) for what the configuration
-compiler reads, and `selectFeatures` in
-[`utils.h`](../../../plugins/utils.h) for what a plugin reads. The head of each
-generated file records what it was compiled without, and the driver passes that
-to every stage with `--without=`. A new feature is an entry of `FEATURES` and
-the marks; a stage asks `hasFeature` only where its C++ names something of one.
+proof can use whatever its signature declares. A template marks what belongs to
+one, and a calculus may exclude it, see
+[What a calculus goes without](../README.md#what-a-calculus-goes-without). The
+plugins read the marks, see `selectFeatures` in
+[`utils.h`](../../../plugins/utils.h), and no semantics file has any: what one
+says of a feature is taken by need, and `ModelSmt::loadDefs` refuses a calculus
+whose semantics still needs it. The head of each generated file records what the
+sets exclude, and the driver passes that to every stage with `--without=`. A new
+feature is an entry of `FEATURES` and the marks; a stage asks `hasFeature` only
+where its C++ names something of one.
 
 Uninterpreted sorts and functions are always in the output, since the model is
 defined over both. A type that is another under a second name, such as `Array`

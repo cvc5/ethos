@@ -52,7 +52,7 @@ import sem_target  # noqa: E402
 from sem_lang import (aggregate_programs, counts,  # noqa: E402
                       defined_names, die, rule_args,
                       excluded_features, excludes, lean_clauses, read_config,
-                      read_macros, read_marked, read_text, read_vocabulary,
+                      read_macros, read_text, read_vocabulary,
                       smt_type, write_text)
 
 # The project directory of the compiler, tools/eoc: the semantics it ships
@@ -321,11 +321,6 @@ class Ctx:
 
   def check(self):
     if self.missing:
-      without = sem_features.excluded()
-      if without:
-        # What a feature left out writes is missing as a misspelling is.
-        self.missing.append('this run goes without %s, so nothing of them is '
-                            'there to name' % ', '.join(without))
       die('\n            '.join(self.missing))
 
 
@@ -802,7 +797,7 @@ def read_embed_datatypes(path=AGGREGATE_CONFIG):
   has to be one the template has, and a name has to be a type of the embedding,
   since that is what a constructor of one returns.
   """
-  template = read_marked(AGGREGATE_TEMPLATE)[0]
+  template = read_text(AGGREGATE_TEMPLATE)
   out = {}
   for b in read_config([path], sem_target.AGGREGATE_SET):
     for e in b.entries():
@@ -854,7 +849,7 @@ def read_aggregates(sets=AGGREGATE_SETS):
   """
   out, cases, markers = {}, {}, {}
   for path, template_path, stage in sets:
-    template = read_marked(template_path)[0]
+    template = read_text(template_path)
     model = stage == 'model'
     for b in read_config([path], sem_target.AGGREGATE_SET):
       for e in b.entries():
@@ -1109,7 +1104,7 @@ def template_forward_decls(path):
   helper whose body the configuration writes. See the forward declarations in
   plugins/model_smt/model_smt.eo.
   """
-  return set(FWD_RE.findall(read_marked(path)[0]))
+  return set(FWD_RE.findall(read_text(path)))
 
 
 def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
@@ -1476,18 +1471,15 @@ def native_lines():
 def use_features(sets, without=()):
   """Say what the run goes without: what its sets say, and `without` as well.
 
-  It comes before anything else is read, the templates included, since every
-  file is read without what is left out; so what an earlier compilation read
-  is forgotten.
+  Nothing is compiled differently for it: what is written is the whole of each
+  set, whose head says what to go without, and the stages act on that.
   """
-  global _NATIVES, _AGGREGATES, _NATIVE_NAMES
   names = list(without)
   for path, _is_target in sets:
     names.extend(excluded_features(path))
   wrong = sem_features.use(names)
   if wrong is not None:
     die(wrong)
-  _NATIVES = _AGGREGATES = _NATIVE_NAMES = None
 
 
 def compile_to_files(sets=SHIPPED, out_dir=None, without=()):

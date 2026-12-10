@@ -880,7 +880,8 @@ void Desugar::finalizeDatatype(const Expr& e, Attr a, const Expr& attrCons)
   {
     std::stringstream ss;
     ss << e;
-    reportExcluded("datatypes", "the datatype symbol " + ss.str());
+    reportExcluded("datatypes",
+                   "The signature has the datatype symbol " + ss.str());
   }
   Assert(!attrCons.isNull());
   Expr d = e;
@@ -1319,7 +1320,7 @@ Expr Desugar::mkSanitize(const Expr& t, std::map<Expr, Expr>& visited)
       if ((k == Kind::EVAL_DT_CONSTRUCTORS || k == Kind::EVAL_DT_SELECTORS)
           && !hasFeature("datatypes"))
       {
-        reportExcluded("datatypes", kindToTerm(k));
+        reportExcluded("datatypes", "The signature has " + kindToTerm(k));
       }
       if (k == Kind::PROOF)
       {

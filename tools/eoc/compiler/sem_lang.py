@@ -29,7 +29,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import report  # noqa: E402
-import sem_features  # noqa: E402
 
 
 def die(msg):
@@ -92,19 +91,14 @@ _DELIM = set('()') | set(' \t\r\n') | {';', '"', '|'}
 class Reader:
   """Reads one surface file into forms, each with the comments above it."""
 
-  def __init__(self, text, path='<input>', numbers=None):
+  def __init__(self, text, path='<input>'):
     self.t = text
-    # The line of the file each line of the text was, where some were taken
-    # out of it, see sem_features.select.
-    self.numbers = numbers
     self.n = len(text)
     self.i = 0
     self.path = path
 
   def error(self, msg):
     line = self.t.count('\n', 0, self.i) + 1
-    if self.numbers:
-      line = self.numbers[line - 1]
     raise SyntaxError('%s:%d: %s' % (self.path, line, msg))
 
   def read_all(self):
@@ -227,27 +221,17 @@ def write_text(path, text):
     f.write(text)
 
 
-def read_marked(path):
-  """The text of a file without the regions of the features this run goes
-  without, and the number of each line of it, see sem_features.select."""
-  try:
-    return sem_features.select(read_text(path))
-  except ValueError as err:
-    die('%s:%s' % (path, err))
-
-
 def read_file(path):
-  text, numbers = read_marked(path)
-  return Reader(text, path, numbers).read_all()
+  return Reader(read_text(path), path).read_all()
 
 
 def excluded_features(path):
   """The features a set says the run is to go without.
 
-  This is asked before anything is compiled, since what it says decides what
-  the files it is compiled against hold, see sem_features.use. So the forms
-  are read for this alone here, and read again as entries of the set where the
-  set is compiled, see read_config.
+  This is asked before anything is compiled, since either set may say it and
+  what both compile to has it in its head. So the forms are read for this alone
+  here, and read again as entries of the set where the set is compiled, see
+  read_config.
   """
   out = []
   for _doc, node in Reader(read_text(path), path).read_all():
@@ -1601,8 +1585,7 @@ class Symbol(Entry):
   def render(self, ctx, stage='model'):
     model = stage == 'model'
     if self.decls.noun == 'feature':
-      # What is left out with it is already left out of what is read, and the
-      # head of the generated file is what says so to the stages, see
+      # The head of the generated file is what says so to the stages, see
       # head_lines in sem_compile.py.
       return ''
     if self.has('exclude'):

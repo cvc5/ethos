@@ -165,14 +165,13 @@ bool StdPlugin::hasFeature(const std::string& name)
 }
 
 void StdPlugin::reportExcluded(const std::string& feature,
-                               const std::string& what)
+                               const std::string& said)
 {
-  EO_FATAL() << "The signature has " << what << ", and its semantics says "
-             << "the calculus has no " << feature << ", with (define-feature "
-             << feature << " :exclude)";
+  EO_FATAL() << said << ", but the semantics says the calculus has no "
+             << feature << ", with (define-feature " << feature << " :exclude)";
 }
 
-std::string StdPlugin::readResource(const std::string& relativePath)
+std::string StdPlugin::readWhole(const std::string& relativePath)
 {
   const std::string path = getResourcePath(relativePath);
   std::ifstream in(path);
@@ -186,7 +185,33 @@ std::string StdPlugin::readResource(const std::string& relativePath)
   {
     EO_FATAL() << "StdPlugin: failed to read resource " << path;
   }
-  return selectFeatures(ss.str(), s_excludedFeatures, relativePath);
+  return ss.str();
+}
+
+std::string StdPlugin::readResource(const std::string& relativePath)
+{
+  return selectFeatures(
+      readWhole(relativePath), s_excludedFeatures, relativePath);
+}
+
+std::map<std::string, std::string> StdPlugin::excludedNames(
+    const std::string& relativePath)
+{
+  std::map<std::string, std::string> ret;
+  const std::string whole = readWhole(relativePath);
+  for (const std::string& f : s_excludedFeatures)
+  {
+    const std::set<std::string> kept =
+        definedNames(selectFeatures(whole, {f}, relativePath));
+    for (const std::string& n : definedNames(whole))
+    {
+      if (kept.count(n) == 0)
+      {
+        ret[n] = f;
+      }
+    }
+  }
+  return ret;
 }
 
 std::string StdPlugin::emitResourceFile(

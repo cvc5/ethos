@@ -349,6 +349,11 @@ class DefsSelection
                 const std::set<std::string>& names);
   /** The blocks taken, file by file and in the order each gives them. */
   const std::vector<const DefsBlock*>& getBlocks() const { return d_blocks; }
+  /**
+   * The block that b, which is taken, is there for: the one of a symbol the
+   * signature declares, or another that no block had to ask for.
+   */
+  const DefsBlock* firstNeeding(const DefsBlock* b) const;
   /** Whether the block that defines name is taken. */
   bool takes(const std::string& name) const;
   /**
@@ -366,6 +371,8 @@ class DefsSelection
   bool applies(const std::set<std::string>& names) const;
   const std::vector<const DefsFile*> d_files;
   std::set<const DefsBlock*> d_taken;
+  /** The block that each was taken for, or nullptr, see firstNeeding. */
+  std::map<const DefsBlock*, const DefsBlock*> d_neededBy;
   std::vector<const DefsBlock*> d_blocks;
 };
 

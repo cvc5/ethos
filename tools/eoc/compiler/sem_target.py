@@ -22,7 +22,6 @@ and `%s` in a `stands_for` for the parameter one argument was given. The two
 shapes themselves are at the foot of the file.
 """
 
-import sem_features
 from sem_lang import (FAMILY, Scope, applied, cast, declared_type, die,
                       fallback_attr)
 
@@ -1057,14 +1056,10 @@ def embed_constructor(name, entry):
   """
   dt = _EMBED_DATATYPES.get(name)
   if dt is None:
-    without = sem_features.excluded()
-    die('%s: the embedding has no datatype called %s; it declares %s%s'
+    die('%s: the embedding has no datatype called %s; it declares %s'
         % (entry.name, name,
            ', '.join(sorted(_EMBED_DATATYPES)) if _EMBED_DATATYPES
-           else 'none',
-           '; this run goes without %s, so a set has to mark what it writes of '
-           'them, see sem_features.py' % ', '.join(without)
-           if without else ''))
+           else 'none'))
   return Constructor(builds=name,
                      argument={'plain': dt.type},
                      opaque=True,

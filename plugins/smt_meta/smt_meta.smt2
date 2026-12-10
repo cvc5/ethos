@@ -26,11 +26,9 @@ $NATIVE_DEFS$
   ((eo.Term 0)
    ; $begin datatypes
    (DatatypeDecl 0) (Datatype 0) (DatatypeCons 0)
-   ; $end datatypes
-   (vsm.Value 0) (msm.Map 0) (ssm.Seq 0) (sm.Term 0) (tsm.Type 0)
-   ; $begin datatypes
    (SmtDatatypeDecl 0) (SmtDatatype 0) (SmtDatatypeCons 0)
    ; $end datatypes
+   (vsm.Value 0) (msm.Map 0) (ssm.Seq 0) (sm.Term 0) (tsm.Type 0)
    (SmtBindings 0))
   (
   (
@@ -49,6 +47,18 @@ $SM_EO_TERM_DECL$
   (edtc.unit)
   (edtc.cons (edtc.cons.arg1 eo.Term) (edtc.cons.arg2 DatatypeCons))
   )
+  (
+  (dd.nil)
+  (dd.cons (dd.cons.arg1 String) (dd.cons.arg2 SmtDatatype) (dd.cons.arg3 SmtDatatypeDecl))
+  )
+  (
+  (dt.null)
+  (dt.sum (dt.sum.arg1 SmtDatatypeCons) (dt.sum.arg2 SmtDatatype))
+  )
+  (
+  (dtc.unit)
+  (dtc.cons (dtc.cons.arg1 tsm.Type) (dtc.cons.arg2 SmtDatatypeCons))
+  )
   ; $end datatypes
   (
 $SM_VALUE_DECL$
@@ -65,20 +75,6 @@ $SM_TERM_DECL$
   (
 $SM_TYPE_DECL$
   )
-  ; $begin datatypes
-  (
-  (dd.nil)
-  (dd.cons (dd.cons.arg1 String) (dd.cons.arg2 SmtDatatype) (dd.cons.arg3 SmtDatatypeDecl))
-  )
-  (
-  (dt.null)
-  (dt.sum (dt.sum.arg1 SmtDatatypeCons) (dt.sum.arg2 SmtDatatype))
-  )
-  (
-  (dtc.unit)
-  (dtc.cons (dtc.cons.arg1 tsm.Type) (dtc.cons.arg2 SmtDatatypeCons))
-  )
-  ; $end datatypes
   ; the bindings of a let
   (
   (sbd.nil)
