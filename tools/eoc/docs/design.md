@@ -46,6 +46,7 @@ structure. The implementation is shared between these files:
 | [`sem_lang.py`](../compiler/sem_lang.py) | Read forms and macros, bind names and cast terms between levels. |
 | [`sem_target.py`](../compiler/sem_target.py) | Shapes of generated programs, parameters and aggregate cases. |
 | [`sem_compile.py`](../compiler/sem_compile.py) | Select sets, render files and check dependencies. |
+| [`sem_features.py`](../compiler/sem_features.py) | The SMT-LIB features a calculus may exclude. |
 | [`model_smt.eos`](../../../plugins/model_smt/model_smt.eos) | Model aggregate names, template markers and constructor families. |
 | [`desugar.eos`](../../../plugins/desugar/desugar.eos) | Programs supplied to the desugar stage. |
 | [`model_smt.eo`](../../../plugins/model_smt/model_smt.eo) | SMT term/type/value embedding and aggregate templates. |
@@ -57,6 +58,32 @@ shape in `sem_target.py` and a matching declaration and template marker.
 The [configuration reference](https://github.com/ajreynol/eunoia/blob/main/tools/sapheneia/docs/eos.md#5-the-shape-of-what-is-written)
 describes that contract. Tables here are explanatory copies, not mechanically
 compared with that implementation.
+
+Which theories are in the output follows from the calculus. `DefsFile::select` in
+[`defs_reader.h`](../../../plugins/model_smt/defs_reader.h) takes the blocks that
+the symbols and the literals of the input reach, together with the ones the
+template itself names. Whatever a block names comes with it, so a program every
+calculus has names no type that not every calculus has: the case that is about
+one type is said by the type, with `:case`, and is there exactly when the
+type is. What a native builds is in its text rather than in a block, so the
+compiler reads those names off the text and writes them into each block that
+calls it, as an `eoc-needs` directive.
+
+A feature is a part of the SMT-LIB language itself, such as datatypes, that a
+proof can use whatever its signature declares. A template marks what belongs to
+one, and a calculus may exclude it, see
+[What a calculus goes without](../README.md#what-a-calculus-goes-without). The
+plugins read the marks, see `selectFeatures` in
+[`utils.h`](../../../plugins/utils.h), and no semantics file has any: what one
+says of a feature is taken by need, and `ModelSmt::loadDefs` refuses a calculus
+whose semantics still needs it. The head of each generated file records what the
+sets exclude, and the driver passes that to every stage with `--without=`. A new
+feature is an entry of `FEATURES` and the marks; a stage asks `hasFeature` only
+where its C++ names something of one.
+
+Uninterpreted sorts and functions are always in the output, since the model is
+defined over both. A type that is another under a second name, such as `Array`
+for a map, is a `define-sort` that says `:alias` and compiles to a macro.
 
 The target is specifically an SMT-LIB model with separate term, type and value
 languages. Maps represent arrays and sets; sequences represent strings.

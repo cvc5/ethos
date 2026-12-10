@@ -5,6 +5,7 @@ from pathlib import Path
 import contextlib
 import importlib.util
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -111,8 +112,8 @@ class SemanticsSelection(unittest.TestCase):
                 # used by the selected sets. Model that overwrite directly.
                 compile_sets(out_dir=str(root))
 
-            def selected_sets(sets):
-                return compile_sets(sets, out_dir=str(root))
+            def selected_sets(sets, without=()):
+                return compile_sets(sets, out_dir=str(root), without=without)
 
             def run(pipeline, *args, **kwargs):
                 self.assertFalse(kwargs["build_first"])
@@ -149,6 +150,153 @@ class SemanticsSelection(unittest.TestCase):
                                                autospec=True, side_effect=run):
                             self.assertEqual(self.driver.main(command + options), 0)
                             self.assertEqual(built.call_count, int(not no_build))
+
+
+class Features(unittest.TestCase):
+    """What a run may go without, see compiler/sem_features.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        load_eoc_driver()
+        import sem_compile
+        import sem_features
+        cls.compiler = sem_compile
+        cls.features = sem_features
+
+    def compile(self, smt_text=None, without=()):
+        """The signature of the SMT-LIB semantics, compiled."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            smt = root / "smt.eos"
+            smt.write_text(smt_text or self.shipped())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.compiler.compile_to_files([(str(smt), True)],
+                                               out_dir=temp, without=without)
+            return (root / "smt_defs.eo").read_text()
+
+    @staticmethod
+    def shipped():
+        return (EOC / "semantics" / "smt.eos").read_text()
+
+    def refused(self, message, run):
+        """That `run` stops with an error holding `message`."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            run()
+        self.assertIn(message, " ".join(err.getvalue().split()))
+
+    def test_marks_are_of_a_feature(self):
+        # The plugins read the marks, and one that no run excludes would be
+        # passed over there. A semantics file needs none.
+        mark = re.compile(r"(?m)^\s*(?:;|--|//)\s+\$(?:begin|else|end)\b(.*)$")
+        marked = set()
+        for path in sorted((EOC.parents[1] / "plugins").rglob("*")):
+            if path.suffix in (".eo", ".eos", ".lean", ".smt2"):
+                of = {m.strip() for m in mark.findall(path.read_text())}
+                if path.suffix == ".eos":
+                    self.assertEqual(of, set(), path.name)
+                marked |= of
+        self.assertEqual(marked, set(self.features.FEATURES))
+
+    def test_the_head_says_what_is_excluded(self):
+        # What a set compiles to is otherwise the same: the stages are what
+        # leave a feature out. The heading names the file, which is another
+        # each time.
+        def said_of(text):
+            return [line for line in
+                    text[text.index("; $eoc-"):].split("\n") if line != ";"]
+        whole = said_of(self.compile())
+        self.assertFalse([l for l in whole if "$eoc-exclude feature" in l])
+        for feature in self.features.FEATURES:
+            with self.subTest(without=feature):
+                said = f"; $eoc-exclude feature {feature}"
+                text = said_of(self.compile(without=[feature]))
+                self.assertIn(said, text)
+                self.assertEqual([l for l in text if l != said], whole)
+
+    def test_a_theory_is_no_feature(self):
+        self.refused("there is no feature called arrays;",
+                     lambda: self.compile(without=["arrays"]))
+
+    def test_an_unknown_feature_is_an_error(self):
+        self.refused("there is no feature called datatype;",
+                     lambda: self.compile(
+                         "(define-feature datatype :exclude)\n"
+                         + self.shipped()))
+
+    def test_an_excluded_feature_is_no_symbol_left_out(self):
+        # It is counted as the feature it is.
+        def said_of(more):
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "input.eos"
+                path.write_text(
+                    (EOC / "test" / "propositional.eos").read_text() + more)
+                [(config, _)] = self.compiler.compile_all([(str(path), False)])
+            return self.compiler.summary(config)
+        self.assertEqual(said_of(""), "3 symbols, 1 feature")
+        self.assertEqual(said_of("(define-symbol and () :exclude)\n"),
+                         "4 symbols, 1 feature; 1 left out")
+
+    def test_a_type_may_be_another_under_a_second_name(self):
+        # It is a macro over what it stands for, and no constant of its own.
+        text = self.compile()
+        self.assertIn("(define $tsm_Array ((x1 $smt_Type) (x2 $smt_Type)) "
+                      "($tsm_Map x1 x2))", text)
+        self.assertIn("(define $tsm_String () ($tsm_Seq $tsm_Char))", text)
+        self.assertNotIn("$emb_tsm.Array", text)
+        self.refused("a type that says :alias is the type it names",
+                     lambda: self.compile(
+                         self.shipped() + "(define-sort Text ()\n"
+                         "  :alias (Seq Char) :wf \"true\")\n"))
+
+    def test_what_a_native_names_is_said(self):
+        # A native is text of a backend, so what it builds is in no block.
+        # The block that calls it says so, and the head says which programs
+        # the natives call.
+        text = self.compile()
+        self.assertRegex(text, r'\n; -- \$smtx_re_canonical\n'
+                               r'\(echo "eoc-needs .*\$vsm_Char"\)\n')
+        self.assertRegex(text, r"\n; \$eoc-native-calls .*\$smtx_map_lookup ")
+
+    def test_a_type_may_give_a_program_a_case(self):
+        # The case is the type's and the program declares what it binds, so
+        # equality names no regular language and can still be given one.
+        text = self.compile()
+        self.assertIn("(($eoc_case_$smtx_model_eval_= ($vsm_RegLan r1) "
+                      "($vsm_RegLan r2))", text)
+        equality = text.split("(program $smtx_model_eval_=\n", 1)[1]
+        equality = equality.split("\n)", 1)[0]
+        self.assertIn("(r1 $smt_RegLan)", equality)
+        self.assertNotIn("$vsm_RegLan", equality)
+        self.refused("an aggregate, and $smtx_none is neither",
+                     lambda: self.compile(
+                         self.shipped() + "(define-sort Text ()\n"
+                         "  :case () ($smtx_none Text) \"true\")\n"))
+
+    def test_a_symbol_may_say_what_applying_it_is(self):
+        # The cases given an aggregate stand after every symbol's and before
+        # the general one of an application, and one of the evaluator evaluates
+        # the terms it binds itself. No other case names the evaluator.
+        given = """
+(section "A binder that is applied")
+(define-symbol lambda ((s <string>) (T SmtType) (F SmtTerm))
+  :typeof none
+  :case ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    ($smtx_typeof (apply (lambda s T x1) x2))
+    ("ite" ("Teq" ($smtx_typeof x2) T) ($smtx_typeof x1) none)
+  :value %s
+  :case ((M SmtModel) (s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    ($smtx_model_eval M (apply (lambda s T x1) x2))
+    ($smtx_model_eval ("model_push" M s T ($smtx_model_eval M x2)) x1))
+"""
+        text = self.compile(self.shipped() + given % "smt.not_value")
+        self.assertIn("(($eoc_case_$smtx_model_eval M "
+                      "($sm_apply ($sm_lambda s T x1) x2))", text)
+        self.assertIn("(($eoc_case_$smtx_typeof "
+                      "($sm_apply ($sm_lambda s T x1) x2))", text)
+        self.refused("is the aggregate this case is a part of",
+                     lambda: self.compile(
+                         self.shipped() + given % "($smtx_model_eval M F)"))
 
 
 class ArgumentsBeforeBuild(unittest.TestCase):

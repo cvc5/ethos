@@ -22,7 +22,8 @@ and `%s` in a `stands_for` for the parameter one argument was given. The two
 shapes themselves are at the foot of the file.
 """
 
-from sem_lang import FAMILY, applied, declared_type, die, fallback_attr
+from sem_lang import (FAMILY, Scope, applied, cast, declared_type, die,
+                      CASE, merged_params)
 
 
 # What an argument written as the input wrote it stands for: itself where the
@@ -119,6 +120,32 @@ class Constructor:
             % (self.macro.format(symbol=entry.name),
                ' '.join('(%s %s)' % (x, t) for x, t in zip(xs, ts)),
                applied(con, xs))]
+
+
+class Alias(Constructor):
+  """What a type that is another under a second name is declared as, i.e. one
+  that says :alias, e.g.
+
+    (define-sort String () :alias (Seq Char))
+
+  It is the macro alone, over the types the alias says: there is no constant
+  of it, so a term is never of one, and what is asked of a type is asked of
+  what it stands for. It has a block as a type does, so a name written over it,
+  in this set or in the semantics of an input, is one some block defines.
+  """
+
+  @property
+  def name(self):
+    return self.macro
+
+  def render(self, entry, ctx=None):
+    xs = [SLOT % (i + 1) for i in range(len(entry.params))]
+    body = cast(entry.get('alias'), Scope(dict(zip(entry.params, xs))), entry,
+                ctx, 'type')
+    return ['(define %s (%s) %s)'
+            % (self.macro.format(symbol=entry.name),
+               ' '.join('(%s %s)' % (x, self.type_of(k, entry))
+                        for x, k in zip(xs, entry.kinds)), body)]
 
 
 # -----------------------------------------------------------------------------
@@ -320,18 +347,7 @@ class Aggregate:
     for what is left is not written: it could never be reached.
     """
     name = self.helper_of(entry)
-    # Two cases may take a name apart the same way, and then declare it once:
-    # the parameters of a program are of the program, not of a case of it.
-    seen, kept = {}, []
-    for p in params:
-      v = p[1:].split()[0]
-      if v not in seen:
-        seen[v] = p
-        kept.append(p)
-      elif seen[v] != p:
-        die('%s: %s is declared as %s and as %s'
-            % (entry.name, v, seen[v], p))
-    params = kept
+    params = merged_params(entry.name, params + ctx.given_params(name))
     lines = ['  ((%s %s) %s)' % (name, pat, rhs) for pat, rhs in cases]
     if self.otherwise is not None and not total:
       v, t, gives = self.otherwise
@@ -358,7 +374,7 @@ class Shape:
   stand in and the file they compile to, see Shapes."""
 
   def __init__(self, attributes, constructor=None, keyword='define-symbol',
-               noun='symbol', params=True, keep=False, block='{symbol}',
+               noun='symbol', params=True, block='{symbol}',
                extra_attrs=None, asks_of=None):
     self.aggregates = {a.key: a for a in attributes}
     self.order = [a.key for a in attributes]
@@ -377,12 +393,6 @@ class Shape:
     # writes nothing of its own does not: what is said about a method or a
     # proof rule of the input is said about the whole of it.
     self.params = params
-    # Whether every entity of this kind is the embedding's own, so that its
-    # block stands whether or not the input declares the name, the way a
-    # symbol that says :keep does. A type of the embedding is one: what is
-    # written over the generated signature names its types whatever a calculus
-    # trims away.
-    self.keep = keep
     # What an entity of this kind may say that no other kind may, i.e. what is
     # asked of one of these and would mean nothing said on anything else. An
     # attribute every kind may say is written in attrs below instead.
@@ -437,6 +447,14 @@ class Shape:
     entry that says :builds is a constructor and no case, and saying an
     aggregate as well is refused rather than quietly dropped.
     """
+    if entry.has('alias'):
+      said = [k for k in self.order if entry.has(k)]
+      if said:
+        die('%s: a type that says :alias is the type it names, which is what '
+            'answers for it, so it says no %s'
+            % (entry.name, ' or '.join(':' + k for k in said)))
+      return Alias(builds=self.constructor.builds,
+                   argument=self.constructor.argument)
     if not entry.has('builds'):
       # A kind that may say it is one that has no default: every entry of it
       # says which datatype it builds, so that a value and a regular language
@@ -503,10 +521,10 @@ class Shape:
       out[k] = _case_arity
       if a.helper is not None:
         out[a.helper_attr] = _case_arity
-      # A case of the aggregate that is not headed by the symbol, tried after
-      # every symbol's own case: what it binds, what it matches and what it
-      # returns. See Symbol._fallback.
-      out[fallback_attr(k)] = 3
+    if self.aggregates:
+      # A case of a program that is not about the entry alone: what it binds,
+      # what it matches and what it returns. See Symbol._given.
+      out[CASE] = 3
     # What the compilation has no place for at all. What says so is written on
     # the thing itself: a symbol, and the methods and the proof rules that
     # dropping one would leave behind.
@@ -547,7 +565,8 @@ class Shape:
     out = set(self.aggregates)
     out.update(a.helper_attr for a in self.aggregates.values()
                if a.helper_attr is not None)
-    out.update(fallback_attr(k) for k in self.aggregates)
+    if self.aggregates:
+      out.add(CASE)
     return out
 
 
@@ -810,6 +829,11 @@ METHODS = Shape([], keyword='define-method', noun='method', params=False)
 RULES = Shape([], keyword='define-rule', noun='rule', params=False,
               extra_attrs={'args': 1})
 
+# A part of the embedding the run goes without, which is all that is ever said
+# of one: `(define-feature datatypes :exclude)`. What there is to leave out is
+# listed in sem_features.py, and either set may say it.
+FEATURES = Shape([], keyword='define-feature', noun='feature', params=False)
+
 # One definition of the native layer, i.e. what the generated Lean is written
 # over and no compiler writes. It compiles to nothing of the model: what it
 # says is Lean text, under :lean-impl, which the lean-meta stage is given as a
@@ -947,7 +971,7 @@ SYMBOLS = Shape([TYPEOF, VALUE], constructor=CONSTANT)
 # that reads the file that the constructor is one of the embedding's own rather
 # than one of a symbol written over them, see DefsFile::addBlock.
 LITERALS = Shape([LITERAL_TYPEOF, LITERAL_VALUE], constructor=LITERAL_CONSTANT,
-                 keyword='define-literal', noun='literal', keep=True,
+                 keyword='define-literal', noun='literal',
                  block='$emb_sm.{symbol}')
 # A value of the embedding is the embedding's own, as its types are.
 # A constructor of one of the embedding's datatypes. Which one is what every
@@ -957,18 +981,21 @@ LITERALS = Shape([LITERAL_TYPEOF, LITERAL_VALUE], constructor=LITERAL_CONSTANT,
 # builds a datatype other than SmtValue is asked neither, see
 # Shape.constructor_for.
 VALUES = Shape([VALUE_TYPEOF, VALUE_CANONICAL], constructor=None,
-               keyword='declare-constructor', noun='constructor', keep=True,
+               keyword='declare-constructor', noun='constructor',
                block='$emb_vsm.{symbol}', extra_attrs={'builds': 1},
                asks_of='SmtValue')
-# A type of the embedding is the embedding's own whatever a calculus declares,
-# so its block is kept the way a symbol that says :keep is.
+# A type, or one under a second name, see Alias. Which of them a run writes is
+# what the calculus reaches, as it is of the symbols: none is kept for being a
+# type, nor a value or a literal above for being one, so a theory a calculus
+# does not use is not in what is written for it. The ones the embedding is
+# itself written over are those its template names, see ModelSmt::loadDefs.
 TYPES = Shape([TYPE_WF, TYPE_BOUNDED, TYPE_DEFAULT, TYPE_INHABITED], constructor=TYPE_CONSTANT,
-              keyword='define-sort', noun='type', keep=True)
+              keyword='define-sort', noun='type', extra_attrs={'alias': 1})
 
 INPUT_SYMBOLS = Shape([TERM, TYPE, IS_LIST_NIL])
 
-TARGET = Shapes(SYMBOLS, LITERALS, TYPES, VALUES, METHODS)
-INPUT_SET = Shapes(INPUT_SYMBOLS, METHODS, RULES)
+TARGET = Shapes(SYMBOLS, LITERALS, TYPES, VALUES, METHODS, FEATURES)
+INPUT_SET = Shapes(INPUT_SYMBOLS, METHODS, RULES, FEATURES)
 NATIVE_SET = Shapes(NATIVES)
 NATIVE_DECL_SET = Shapes(NATIVE_DECLS, NATIVE_TYPE_DECLS)
 AGGREGATE_SET = Shapes(AGGREGATES, EMBED_DATATYPES)
@@ -1000,6 +1027,11 @@ def bind_embed_datatypes(entries):
   """Join what the set declared onto the constructors written here."""
   _EMBED_DATATYPES.clear()
   _EMBED_DATATYPES.update(entries)
+
+
+def embed_datatypes():
+  """The datatypes of the embedding, keyed by name."""
+  return dict(_EMBED_DATATYPES)
 
 
 def embed_constructor(name, entry):

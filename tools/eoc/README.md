@@ -43,7 +43,9 @@ There are no CPC wrapper scripts in this checkout. Full CPC semantics live in
 Logos at `install/defs/Cpc.eos`, and what CPC adds to SMT-LIB is in Logos's own
 SMT-LIB semantics at `install/defs/smt.eos`; pass both explicitly when compiling CPC
 with the driver. A new calculus can reuse the compiler's existing embedding,
-but operations outside that embedding can require compiler changes.
+but operations outside that embedding can require compiler changes. What of the
+embedding a calculus has no use for, it can leave out, see
+[What a calculus goes without](#what-a-calculus-goes-without).
 
 Whichever calculus it is, it compiles to each of these targets, from one
 description of what its symbols mean:
@@ -76,6 +78,66 @@ change to anything here, and a target is reached by writing configuration
 rather than by writing a compiler, so that is the page to have open. The sets
 are `tools/eoc/semantics/` for what a calculus and SMT-LIB mean, and the
 `.eos` beside each stage under `plugins/` for what that stage is told.
+
+### What a calculus goes without
+
+Two things decide what is written for a calculus beside its own symbols: the
+theories it reaches and the SMT-LIB features its proofs may use.
+
+**A theory needs nothing said.** No file of the compiler names one. The types,
+values and programs of a theory are entries of the SMT-LIB semantics, and a run
+takes those that the calculus reaches:
+
+- the entry of every symbol that the signature declares and the semantics
+  covers, and everything that entry names;
+- the literals of each kind that the signature gives a type to with
+  `declare-consts`, since a proof may write one that no symbol names;
+- everything an entry that says `:keep` names.
+
+So a calculus over `Bool` alone has no `Int` in its Lean, its Rust or its
+verification conditions. A program that names a type brings it into every
+calculus that has the program, so where a program has a case for one type only,
+the type says it: that two regular languages are equal when they accept the same
+words is a `:case` that `RegLan` gives rather than a case of `=`. An operator that
+is overloaded in one program does bring in every type it is over, as `+` over
+`Int` brings in `Real`. A calculus that is to have a type it does not reach, e.g.
+because proofs written by hand over the Lean name it, says `:keep` on the
+`define-sort` of it.
+
+**A feature is excluded by name.** A feature is a part of the SMT-LIB language
+itself that a *proof* can use whatever its signature declares, so it cannot be
+worked out from the signature. Datatypes are the only one: a proof may say
+`declare-datatypes`. A calculus whose proofs never do says so in its semantics:
+
+```
+(define-feature datatypes :exclude)
+```
+
+| Feature | What is left out |
+| --- | --- |
+| `datatypes` | `declare-datatypes`, and the constructors, selectors and testers of what it declares |
+
+It is kept unless a set says otherwise. What is excluded is absent at every
+stage: from the Lean, the Rust, the verification conditions and the proof
+parser. The generated checker then does not accept a proof that declares a
+datatype, and a signature that declares one, or uses `eo::dt_constructors` or
+`eo::dt_selectors`, is an error.
+
+What the embedding has of a feature is marked in the templates under `plugins/`,
+by comments of the file's own language:
+
+```
+; $begin datatypes
+...
+; $else datatypes
+... what is written where they are left out, if anything
+; $end datatypes
+```
+
+A semantics file has no marks. What it says of datatypes is taken by need, as a
+theory is, and nothing needs it where they are excluded. An entry that says
+`:keep` is needed always, so one over datatypes must not say it. The features are
+listed in `compiler/sem_features.py`.
 
 `tools/eoc/driver.py` is the entrypoint for all of them, and exposes them as
 one documented interface. See [Quick start](#quick-start) to run one, and
@@ -560,15 +622,17 @@ python3 tools/eoc/test/regress.py --update   # take this run as what is written
 ```
 
 The compiler is refactored more often than it is extended, and what a
-refactor has to be is output-preserving. `regress.py` compiles two signatures
-of this tree, `tests/Booleans-rules.eo` and `tools/eoc/test/nary-nil.eo`, each
-for one rule, and compares the digest of every file the runs leave behind --
-stage files and published artifacts alike -- with what is checked in beside it.
+refactor has to be is output-preserving. `regress.py` compiles the signatures of
+this tree that its `INPUTS` lists, each for one rule, and compares the digest of
+every file the runs leave behind -- stage files and published artifacts alike --
+with what is checked in beside it. It also checks that the Lean names no
+definition that was trimmed away, and that inputs the compiler has to refuse are
+refused.
 A run that changed something says which files it changed. CI runs it on every
 push.
 
-The second signature is there for the one thing the first cannot reach: its
-`str.++` has a nil that is not ground, which is what makes the desugar stage
+`tools/eoc/test/nary-nil.eo` is there for what `tests/Booleans-rules.eo` cannot
+reach: its `str.++` has a nil that is not ground, which is what makes the desugar stage
 ask the input's semantics for a nil predicate and so the only thing that
 exercises `inline_called_blocks` in `tools/eoc/driver.py` on a block it has to
 keep.
@@ -581,10 +645,14 @@ semantics*, so a change to `semantics/smt.eos` or to
 run that meant to change the model says so, and the diff of `expected.txt`
 then shows how much of the output that change reached.
 
-The whole-signature path is not covered. No signature in this tree is one the
-semantics the tool ships with covers entirely, so `lean --all` over one stops
-at the first symbol the semantics says nothing about; what covers it is a
-calculus of another tree.
+`tools/eoc/test/propositional.eo` is a calculus over `Bool` alone, whose
+semantics excludes the datatypes, and `tools/eoc/test/integers.eo` has the
+integers and their literals and excludes nothing. Their semantics cover them
+entirely, so they are also compiled whole, to Lean and to Rust, and the run says
+so if either has a type or a value of a theory it does not use, see `REACHED` in
+`regress.py`. For the others `lean --all` stops at the first symbol the
+semantics says nothing about; what covers the whole-signature path for a large
+calculus is one of another tree.
 
 `python3 tools/eoc/compiler/sem_compile.py --check` is the other half: it says
 the generated signatures hold what compiling the configuration writes, and that

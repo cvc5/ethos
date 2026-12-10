@@ -256,31 +256,68 @@ its cases are written at. Those lines are compiled from
 `tools/eoc/compiler/sem_target.py`, and this stage needs no change and no
 rebuild.
 
-A symbol may also give an aggregate a case that is not headed by the symbol,
-by `:<key>-fallback (binder...) <pattern> <return>`, where `<key>` is the
-attribute of the aggregate, e.g. `:term-fallback` for `$eo_to_smt`:
+A symbol or a type may also give a case of a program that is not about it alone,
+by `:case (binder...) <application> <return>`. What is applied is the program,
+which is an aggregate or a program of the set. The case is there exactly where
+the entry is, and is tried before what the program says of whatever is left.
+
+In an aggregate, that is after the case of every symbol. So this is how a symbol
+says what *applying* it means, since the general case of an application stands
+after it:
+
+```
+(define-symbol lambda ((s <string>) (T SmtType) (F SmtTerm))
+  :typeof none
+  :case ((s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    ($smtx_typeof (apply (lambda s T x1) x2))
+    ("ite" ("Teq" ($smtx_typeof x2) T) ($smtx_typeof x1) none)
+  :value smt.not_value
+  :case ((M SmtModel) (s <string>) (T SmtType) (x1 SmtTerm) (x2 SmtTerm))
+    ($smtx_model_eval M (apply (lambda s T x1) x2))
+    ($smtx_model_eval ("model_push" M s T ($smtx_model_eval M x2)) x1))
+```
+
+A `:case` of the evaluator is the one case that may name `$smtx_model_eval`: it
+binds terms rather than their values, so it says itself what each is evaluated
+in. In Lean the evaluator is a structural recursion, so what it evaluates has to
+be a subterm of what the case matched.
+
+The semantics of an input does the same for the transformation. Such a case may
+put back together what it matched of the input, as `(f x1)` is here, which is
+transformed where a term is wanted, as a name of the input is:
 
 ```
 (define-symbol lambda ((! vs :raw) body)
   :term (lambda vs body) none
-  :term-fallback ((T Type) (U Type) (T1 Type) (f (-> U T)) (y U) (x1 T1))
-    (_ (f x1) y)
+  :case ((T Type) (U Type) (T1 Type) (f (-> U T)) (y U) (x1 T1))
+    ($eo_to_smt (_ (f x1) y))
     ($eo_to_smt_lambda_spine (f x1) y (apply (f x1) y)))
 ```
 
-Such a case is written after the case of every symbol, and before what the
-template says of whatever is left, so a case that matches more than one symbol
-applied to its arguments is tried only once every symbol's own case has been.
-Its binders say which names of the case are variables, and are names the
-aggregate declares in `model_smt.eo`, since the case is spliced into that
-program. It is the symbol's, so it is taken only where that symbol is, and what
-it calls is placed where the rest of the input places it, not moved ahead of
-that symbol, so the cases of the other aggregates, and the equation lemmas Lean
-numbers them by, stand where they would without it. A case may put back
-together what it matched of the input, e.g. `(f x1)` for a pattern
-`(_ (f x1) y)`, which is transformed where a term is wanted, as a name of the
-input is. The compiler writes it to this stage as a program named after the
-aggregate, e.g. `(program $eo_to_smt ...)`, which a set may not write itself.
+In a program of the set, the case is tried before the ones the program has
+itself. So this is how a type says what a program does for that type only:
+
+```
+(define-sort RegLan ()
+  :wf "false"
+  :default (smt.re "re.none")
+  :case ((r1 SmtRegLan) (r2 SmtRegLan))
+    ($smtx_model_eval_= (smt.re r1) (smt.re r2))
+    (smt.bool ("re_ext_eq" r1 r2)))
+```
+
+Equality then has the case in a calculus with regular languages, and names
+nothing of them in any other. The program may be one that the set writes out or
+the one a symbol's `:eval` cases are written to, here that of `=`.
+
+The binders say which names of the case are variables. A program of the set
+declares them too; an aggregate is written in `model_smt.eo`, so they are names
+it declares there. Where several entries give one program a case, theirs stand
+in the order the entries do. What a case calls is placed where the case is
+written, not ahead of its entry, so the cases of the other aggregates, and the
+equation lemmas Lean numbers them by, stand where they would without it. The
+compiler writes the case to this stage as a program named `$eoc_case_` and the
+name of the one it is of, e.g. `(program $eoc_case_$eo_to_smt ...)`.
 
 The parallel `let` of the SMT-LIB semantics, `bind`, is evaluated by the
 native `eval_bind`, as `exists`, `forall` and `choice` are by theirs: its

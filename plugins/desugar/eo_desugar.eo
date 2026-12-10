@@ -460,6 +460,7 @@ $EO_LITERAL_TYPE_DECL$
 
 $EO_DEFS$
 
+; $begin datatypes
 ;;; datatype constructors
 
 ; program: $eo_dt_constructors_main
@@ -478,6 +479,7 @@ $EO_DT_CONSTRUCTORS_CASES$
 $EO_DT_SELECTORS_CASES$
   )
 )
+; $end datatypes
 
 ;;; eo::nil definitions
 
@@ -522,6 +524,7 @@ $EO_IS_LIST_NIL_CASES$
 
 ;;; types
 
+; $begin datatypes
 (program $eo_typeof_dt_cons_rec
   ((T $eo_Term) (U $eo_Term) (d $eo_Datatype) (c $eo_DatatypeCons) (n $native_Nat))
   :signature ($eo_Term $eo_Datatype $native_Nat) $eo_Term
@@ -546,13 +549,16 @@ $EO_IS_LIST_NIL_CASES$
     ($eo_typeof_dt_sel_return d n m))
   )
 )
+; $end datatypes
 
 ; program: $eo_typeof_apply
 (program $eo_typeof_apply ((T Type) (U Type) (V Type))
   :signature (Type Type) Type
   (
   (($eo_typeof_apply (-> T U) V) (eo::requires T V U))
+  ; $begin datatypes
   (($eo_typeof_apply ($eot_DtcAppType T U) V) (eo::requires T V U))
+  ; $end datatypes
   )
 )
 
@@ -593,11 +599,13 @@ $EO_TYPEOF_NGROUND_DEFS$
   (($eo_typeof ($eot_binary w n))             ($eo_lit_type_Binary ($eot_binary w n)))
   ; to sync with eo_to_smt, we require the name is indeed a concrete string
   (($eo_typeof ($eot_Var ($eot_string s) T))  T)
+  ; $begin datatypes
   (($eo_typeof ($eot_DatatypeType s dd))      Type)
   (($eo_typeof ($eot_DtCons s dd i))
     ($eo_typeof_dt_cons_rec ($eot_DatatypeType s dd) ($eo_dd_resolve s dd) i))
   (($eo_typeof ($eot_DtSel s dd i j))
     (-> ($eot_DatatypeType s dd) ($eo_typeof_dt_sel_return ($eo_dd_resolve s dd) i j)))
+  ; $end datatypes
   (($eo_typeof ($eot_USort i))                Type)
   (($eo_typeof ($eot_UConst i T))             T)
   ; otherwise, invoke the routine for user types from the signature.

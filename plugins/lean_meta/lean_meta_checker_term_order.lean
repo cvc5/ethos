@@ -59,6 +59,7 @@ mutual
 $LEAN_TERM_CMP$
 termination_by structural a _ => a
 
+-- $begin datatypes
 @[expose] def datatypeDeclCmp : DatatypeDecl -> DatatypeDecl -> Ordering
   | .nil, b => natCmp (DatatypeDecl.ctorIdx .nil) b.ctorIdx
   | a@(.cons x1 x2 x3), b =>
@@ -97,6 +98,7 @@ termination_by structural a _ => a
       | o => o
     | _ => natCmp a.ctorIdx b.ctorIdx
 termination_by structural a _ => a
+-- $end datatypes
 
 end
 

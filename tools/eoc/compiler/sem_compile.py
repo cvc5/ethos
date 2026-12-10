@@ -47,11 +47,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import report  # noqa: E402
+import sem_features  # noqa: E402
 import sem_target  # noqa: E402
-from sem_lang import (aggregate_programs, counts,  # noqa: E402
-                      defined_names, die, rule_args,
-                      excludes, lean_clauses, read_config, read_macros,
-                      read_text, read_vocabulary, smt_type, write_text)
+from sem_lang import (CASE_OF, counts, declared_type,  # noqa: E402
+                      defined_names, die, excluded_features, excludes,
+                      given_cases, lean_clauses,
+                      program_signatures, read_config, read_macros, read_text,
+                      read_vocabulary, rule_args, smt_type, write_text)
 
 # The project directory of the compiler, tools/eoc: the semantics it ships
 # and the files a run writes are its, not this file's directory.
@@ -300,8 +302,12 @@ class Ctx:
   out, which is what keeps the two halves from leaning on each other silently.
   """
 
-  def __init__(self, written, what, vocab, macros, decls):
-    self.written = written
+  def __init__(self, blocks, what, vocab, macros, decls):
+    self.written = defined_names(blocks)
+    # The programs an entry may give a case, and the cases given, see
+    # Symbol._given.
+    self.signatures = program_signatures(blocks, decls)
+    self.given = given_cases(blocks, self.signatures)
     self.what = what
     self.vocab = vocab
     self.macros = macros
@@ -311,6 +317,12 @@ class Ctx:
     # value layer at all. See Decls.raw_operators.
     self.raw_operators = decls.raw_operators
     self.missing = []
+
+  def given_params(self, name):
+    """What the cases that entries give a program bind."""
+    return [declared_type(p, entry, self)
+            for entry, binders in self.given.get(name, ())
+            for p in binders.items]
 
   def need(self, name, who, why='names'):
     if name not in self.written:
@@ -666,6 +678,10 @@ def head_lines(config, blocks):
   names.
   """
   out = []
+  # A feature is left out of everything the run compiles whichever set said
+  # so, so each file says it.
+  for name in sem_features.excluded():
+    out.append('; $eoc-exclude feature %s' % name)
   for name, kind in config.excludes:
     out.append('; $eoc-exclude %s %s' % (kind, name))
   # What a proof rule asks of its arguments, which is said to the eoc driver
@@ -674,6 +690,11 @@ def head_lines(config, blocks):
   # tools/eoc/driver.py.
   for name, kinds in config.rule_args:
     out.append('; $eoc-rule-args %s %s' % (name, ' '.join(kinds)))
+  # The programs the natives name in their own text, e.g. the lookup in a map,
+  # which the driver has the trimming keep, see Pipeline.lean_deps.
+  called = {n for names in native_names().values() for n in names
+            if n.startswith('$smtx_')}
+  out.append('; $eoc-native-calls %s' % ' '.join(sorted(called)))
   if not config.is_target:
     for sym, text in list(blocks) + config.desugar_blocks:
       named = depends(sym, text)
@@ -879,6 +900,9 @@ Natives = collections.namedtuple('Natives', 'entries defs eo_defs types')
 
 _NATIVES = None
 
+# What of the embedding each native names, see native_names.
+_NATIVE_NAMES = None
+
 
 def native_spellings():
   """What a set calls each primitive type, and what the embedding calls it.
@@ -966,9 +990,10 @@ def compile_config(config, vocab, macros):
   one and is left out, which a method that only says :lean is.
   """
   blocks = read_config(config.files, config.decls)
-  ctx = Ctx(defined_names(blocks), 'semantics/' + config.name,
-            vocab.extended(blocks), macros, config.decls)
-  out = [(b.name, t) for b, t in ((b, b.render(ctx)) for b in blocks) if t]
+  ctx = Ctx(blocks, 'semantics/' + config.name, vocab.extended(blocks), macros,
+            config.decls)
+  out = [(b.name, with_needs(t))
+         for b, t in ((b, b.render(ctx)) for b in blocks) if t]
   # The same blocks again, for what they say to the desugar stage. A block says
   # something to at most one of the two, so this is a partition of what a set
   # holds rather than a second reading of it.
@@ -1064,6 +1089,9 @@ def compile_all(sets):
 DEF_RE = re.compile(r'\((?:program|define|declare-const|'
                     r'declare-parameterized-const) (\S+)')
 USE_RE = re.compile(r'[\$@][\w.@$+*/<>=^!?-]+|\b[\w.]+\b')
+# A program that holds a case an entry gives another, the one it names.
+GIVEN_RE = re.compile(r'^\(program %s(\S+) .*?^\)$' % re.escape(CASE_OF),
+                      re.M | re.S)
 # A program the target's template declares without a body, which is the whole
 # of the line: a name and what the program takes and gives back.
 FWD_RE = re.compile(r'^\(program (\S+) \(\) :signature \([^)]*\) [^\s()]+\)[ \t]*$',
@@ -1082,7 +1110,7 @@ def template_forward_decls(path):
   return set(FWD_RE.findall(read_text(path)))
 
 
-def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
+def check_order(blocks, name, exempt=(), declared=()):
   """Every name a block uses must be defined by that block or an earlier one.
 
   This is what the ordering of a definitions file is for, and the only thing
@@ -1097,22 +1125,27 @@ def check_order(blocks, name, exempt=(), declared=(), aggregates=()):
 
   `declared` names what the template forward declares, which stands ahead of
   every block; see template_forward_decls.
-
-  `aggregates` names the programs the cases of a set are spliced into. Those
-  are the template's, so a block that writes a program of one of those names,
-  which is what a fallback compiles to, adds cases to it rather than defining
-  it, see Symbol._fallback and DefsBlock::d_last.
   """
+  # A case that an entry gives a program stands in that program, so it is there
+  # that what it names has to be defined, see Symbol._given. An aggregate is of
+  # the template and stands after every block.
+  given = collections.defaultdict(str)
+
+  def take(m):
+    given[m.group(1)] += m.group(0)
+    return ''
+  blocks = [(sym, GIVEN_RE.sub(take, text)) for sym, text in blocks]
   owner = {d: -1 for d in declared}
   for i, (_sym, text) in enumerate(blocks):
     for d in DEF_RE.findall(text):
-      if d not in aggregates:
-        owner.setdefault(d, i)
+      owner.setdefault(d, i)
   bad = 0
   for i, (sym, text) in enumerate(blocks):
     # A name in a comment is not a use: what the block says about itself may
     # well name a block that comes after it.
-    body = re.sub(r';[^\n]*', '', DEF_RE.sub('', text))
+    text += ''.join(given[d] for d in DEF_RE.findall(text) if d in given)
+    body = DEPENDS_DIRECTIVE.sub('', DEF_RE.sub('', text))
+    body = re.sub(r';[^\n]*', '', body)
     for u in sorted(set(USE_RE.findall(body))):
       if any(u.startswith(p) for p in exempt):
         continue
@@ -1392,15 +1425,88 @@ def compile_native(layer):
   return config
 
 
-def compile_to_files(sets=SHIPPED, out_dir=None):
+# A name of the embedding as the text of a native spells it: a constructor or a
+# program in Lean, and a constructor in SMT-LIB, where the sort of each level is
+# written the same way and is no constructor.
+LEAN_EMBEDDED = re.compile(r'\b(Smt[A-Z]\w*)\.(\w+)|\b__(smtx_\w+)')
+VC_EMBEDDED = re.compile(r'\b((?:sm|tsm|vsm|msm|ssm))\.'
+                         r'(?!(?:Term|Type|Value|Map|Seq)\b)(\w+)')
+
+def native_names():
+  """What of the embedding the text of each native names, by the native.
+
+  A native is text of a backend, so what it builds is in no block: a string is
+  packed into a sequence of `SmtValue.Char` by a native, and no set says so.
+  What a native calls counts as its own. Both layers are read, since a block is
+  compiled once for every backend.
+  """
+  global _NATIVE_NAMES
+  if _NATIVE_NAMES is None:
+    aggregates()
+    macro = {n: dt.macro for n, dt in sem_target.embed_datatypes().items()}
+    _NATIVE_NAMES = {}
+    for layer in LAYERS:
+      entries = {n: e for e in compile_native(layer).natives for n in e.names}
+      for spelled, entry in entries.items():
+        seen, todo, names = set(), [entry], set()
+        while todo:
+          e = todo.pop()
+          if e.names[0] in seen:
+            continue
+          seen.add(e.names[0])
+          todo.extend(entries[d] for d in e.deps)
+          names.update('$' + p if p else macro[t] + c
+                       for t, c, p in LEAN_EMBEDDED.findall(e.text)
+                       if p or t in macro)
+          names.update('$%s_%s' % m for m in VC_EMBEDDED.findall(e.text))
+        op = spelled[len(layer.spell('')):]
+        _NATIVE_NAMES.setdefault(op, set()).update(names)
+  return _NATIVE_NAMES
+
+
+# A native a block calls, under the name it has or as the operator it is.
+NATIVE_USE = re.compile(r'\$native_(?:apply_\d+ "([^"]+)"|([^\s()]+))')
+
+
+def with_needs(text):
+  """A block with what the natives it calls name, as a directive to the
+  model-smt stage, which takes the blocks a block names and sees only the names
+  that are in it. See DefsFile::addBlock."""
+  body = re.sub(r';[^\n]*', '', text)
+  named = set().union(*(native_names().get(op or name, ())
+                        for op, name in NATIVE_USE.findall(body)))
+  if not named:
+    return text
+  head, rest = text.split('\n', 1)
+  return '%s\n(echo "eoc-needs %s")\n%s' % (head, ' '.join(sorted(named)), rest)
+
+
+def use_features(sets, without=()):
+  """Say what the run goes without: what its sets say, and `without` as well.
+
+  Nothing is compiled differently for it: what is written is the whole of each
+  set, whose head says what to go without, and the stages act on that.
+  """
+  names = list(without)
+  for path, _is_target in sets:
+    names.extend(excluded_features(path))
+  wrong = sem_features.use(names)
+  if wrong is not None:
+    die(wrong)
+
+
+def compile_to_files(sets=SHIPPED, out_dir=None, without=()):
   """Compile each set and write what it compiles to, where it changed.
 
   This is what tools/eoc/driver.py calls before the model-smt stage. `sets` is
   (path, is_target) pairs, see compile_all. It gives back what each set
   compiled to, in the order `written` gives them -- its signature in the deep
   embedding, its termination clauses, and what it says to the desugar stage
-  where it says anything -- so the caller need not know the layout.
+  where it says anything -- so the caller need not know the layout. `without`
+  is the features to leave out beside those the sets say, which a caller that
+  reads a signature already compiled without some has to give.
   """
+  use_features(sets, without)
   out = {}
   # The natives of the embedding, which every set is compiled against and no
   # option names another of.
@@ -1458,6 +1564,7 @@ def main():
   sets += [(p, False) for p in a.semantics]
   sets += [(p, True) for p in a.smt_semantics]
   sets = sets or list(SHIPPED)
+  use_features(sets)
   # What the sets are named by in a line of the log: the directory they share
   # where they share one, so that a line names the file rather than the way to
   # it, see report.rel.
@@ -1473,8 +1580,7 @@ def main():
       bad += check_order(blocks, report.rel(config.target),
                          config.decls.helper_prefixes()
                          + config.decls.constructor_prefixes(),
-                         template_forward_decls(AGGREGATE_TEMPLATE),
-                         aggregate_programs(config.decls))
+                         template_forward_decls(AGGREGATE_TEMPLATE))
       for text, target, what in written(blocks, config):
         state, wrong = check_current(text, target)
         done.append((report.rel(target), state, None if wrong else what))

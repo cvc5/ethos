@@ -9,6 +9,7 @@
 
 #include "model_smt.h"
 
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -50,6 +51,18 @@ void ModelSmt::bind(const std::string& name, const Expr& e)
     return;
   }
   d_declSeen.emplace_back(name, e);
+}
+
+void ModelSmt::setLiteralTypeRule(Kind k, const Expr& t)
+{
+  // The desugar stage gives a type of its own to a literal the input says
+  // nothing about, see Desugar::finalize.
+  std::stringstream ss;
+  ss << t;
+  if (ss.str() != "$eo_Builtin_Type")
+  {
+    d_literals.insert(k);
+  }
 }
 
 void ModelSmt::finalizeDecl(const std::string& name)
@@ -99,6 +112,21 @@ void ModelSmt::loadDefs()
     EO_FATAL() << "ModelSmt: could not read the signature of the input at "
                << d_defsFile;
   }
+  // The two files say which features they were compiled without, and what they
+  // leave out the template has to leave out as well, so the stage has to have
+  // been told the same.
+  for (const DefsFile* defs : {&d_smtDefs, &d_inputDefs})
+  {
+    for (const std::string& f : defs->getExcludedFeatures())
+    {
+      if (hasFeature(f))
+      {
+        EO_FATAL() << "ModelSmt: the semantics was compiled without " << f
+                   << ", so this stage has to be given --without=" << f
+                   << ", as every stage does; see tools/eoc/driver.py";
+      }
+    }
+  }
   // The blocks the input needs are the ones of a symbol it declares, together
   // with the ones those name, see DefsFile::select.
   std::set<std::string> syms;
@@ -106,13 +134,93 @@ void ModelSmt::loadDefs()
   {
     syms.insert(d.first);
   }
+  // What the template names is needed whatever the input declares, e.g. the
+  // type Bool, or the program that says which names of a datatype are the
+  // calculus's own.
+  std::set<std::string> names =
+      namesIn(readResource("plugins/model_smt/model_smt.eo"));
+  // So is a literal the input declares, since a proof may write one that no
+  // symbol of the input names. A literal of the input is the one of the target
+  // that it has the name of.
+  struct Literal
+  {
+    Kind d_kind;
+    const char* d_macro;
+    const char* d_case;
+  };
+  const std::vector<Literal> literals{
+      {Kind::NUMERAL,
+       "$sm_Numeral",
+       "(($eo_to_smt ($eot_numeral n))     ($sm_Numeral n))"},
+      {Kind::RATIONAL,
+       "$sm_Rational",
+       "(($eo_to_smt ($eot_rational r))    ($sm_Rational r))"},
+      {Kind::STRING,
+       "$sm_String",
+       "(($eo_to_smt ($eot_string s))      ($sm_String s))"},
+      {Kind::BINARY,
+       "$sm_Binary",
+       "(($eo_to_smt ($eot_binary w n))    ($sm_Binary w n))"}};
+  for (const Literal& l : literals)
+  {
+    if (d_literals.count(l.d_kind) != 0)
+    {
+      names.insert(l.d_macro);
+    }
+  }
   // The transformation of a symbol names the constructor of what it denotes,
   // which is a block of the other file, so what the one needs of the other is
   // taken as well.
-  std::vector<const DefsBlock*> in = d_inputDefs.select(syms);
-  std::vector<const DefsBlock*> blocks =
-      d_smtDefs.select(syms, d_inputDefs.externalUses(in));
-  blocks.insert(blocks.end(), in.begin(), in.end());
+  auto select = [this](const std::set<std::string>& ofSyms,
+                       std::set<std::string> ofNames) {
+    std::vector<const DefsBlock*> in = d_inputDefs.select(ofSyms, ofNames);
+    const std::set<std::string> uses = d_inputDefs.externalUses(in);
+    ofNames.insert(uses.begin(), uses.end());
+    std::vector<const DefsBlock*> ret = d_smtDefs.select(ofSyms, ofNames);
+    ret.insert(ret.end(), in.begin(), in.end());
+    return ret;
+  };
+  const std::vector<const DefsBlock*> blocks = select(syms, names);
+  for (const Literal& l : literals)
+  {
+    for (const DefsBlock* b : blocks)
+    {
+      if (b->d_defs.count(l.d_macro) != 0)
+      {
+        d_literalCases << "  " << l.d_case << std::endl;
+      }
+    }
+  }
+  // None of them can name what the template has only with a feature that the
+  // calculus goes without. What brought one in is a symbol of the input, so
+  // that is what the message is about.
+  const std::map<std::string, std::string> excluded =
+      excludedNames("plugins/model_smt/model_smt.eo");
+  for (const DefsBlock* b : blocks)
+  {
+    for (const std::string& u : b->d_uses)
+    {
+      std::map<std::string, std::string>::const_iterator it = excluded.find(u);
+      if (it == excluded.end())
+      {
+        continue;
+      }
+      auto taken = [b](const std::vector<const DefsBlock*>& of) {
+        return std::find(of.begin(), of.end(), b) != of.end();
+      };
+      std::string sym = b->d_sym;
+      std::set<std::string>::const_iterator by = syms.begin();
+      while (by != syms.end() && !taken(select({*by}, {})))
+      {
+        ++by;
+      }
+      if (by != syms.end() && !taken(select({}, names)))
+      {
+        sym = *by;
+      }
+      reportExcluded(it->second, "The semantics of " + sym + " needs " + u);
+    }
+  }
   // A program has to be defined before it is called, which the order of the
   // files is what gives; a constructor and a case have no such order, since a
   // case matches a head of its own and a constructor names nothing of another
@@ -145,14 +253,6 @@ void ModelSmt::loadDefs()
       {
         d_at[at.first] << (d_spliced.count(at.first) != 0 ? "  " : "") << l
                        << std::endl;
-      }
-    }
-    for (const std::pair<const std::string, std::vector<std::string>>& at :
-         b->d_last)
-    {
-      for (const std::string& l : at.second)
-      {
-        d_last[at.first] << "  " << l << std::endl;
       }
     }
   };
@@ -198,12 +298,11 @@ void ModelSmt::loadDefs()
     }
     emitAt(b);
   }
-  // The types and the values are the embedding's own -- every block of one is
-  // kept, whatever the input declares -- so they stand in the order the
-  // configuration gives them rather than in the order a calculus declares its
-  // own. What is derived from that order is then the same in every generated
-  // package however few rules it was compiled for, e.g. the keys a value is
-  // ordered by, see typeKey and valueKey in the generated SmtValueOrder.
+  // The types and the values are the embedding's own, so those that are taken
+  // stand in the order the configuration gives them rather than in the order a
+  // calculus declares its own. What is derived from that order, e.g. the keys a
+  // value is ordered by, then agrees between two packages on what both have,
+  // see typeKey and valueKey in the generated SmtValueOrder.
   for (const DefsBlock* b : blocks)
   {
     if (!isOwn(b))
@@ -211,6 +310,12 @@ void ModelSmt::loadDefs()
       continue;
     }
     emitAt(b);
+  }
+  // After what each symbol says of an aggregate go the cases that match more
+  // than the symbol, see DefsBlock::d_cases.
+  for (const DefsAggregate& a : d_smtDefs.getAggregates())
+  {
+    d_at[a.d_into] << casesFor(a.d_name, blocks);
   }
   // The programs follow the same order, which they may because each evaluator
   // is forward declared above; a method that is not, having been written
@@ -220,16 +325,28 @@ void ModelSmt::loadDefs()
   {
     for (const std::string& f : b->d_helperProgs)
     {
-      d_helperProgs << f << std::endl;
+      d_helperProgs << addCases(f, blocks) << std::endl;
     }
     for (const std::string& f : b->d_canonicalAux)
     {
-      d_smtCanonicalAux << f << std::endl;
+      d_smtCanonicalAux << addCases(f, blocks) << std::endl;
     }
     for (const std::string& f : b->d_eoAux)
     {
-      d_eoToSmtAux << f << std::endl;
+      d_eoToSmtAux << addCases(f, blocks) << std::endl;
     }
+  }
+  // A calculus that keeps no datatype name for itself says nothing of them.
+  const std::string reservedName = "$eo_to_smt_reserved_datatype_name";
+  if (hasFeature("datatypes") && !d_inputDefs.defines(reservedName))
+  {
+    d_eoToSmtAux << "(program " << reservedName << " ((s $native_String))"
+                 << std::endl
+                 << "  :signature ($native_String) $native_Bool" << std::endl
+                 << "  (" << std::endl
+                 << "  ((" << reservedName << " s) $native_false)" << std::endl
+                 << "  )" << std::endl
+                 << ")" << std::endl;
   }
 }
 
@@ -262,29 +379,14 @@ void ModelSmt::finalize()
   // the final input to smt-meta.
 
   // now, go back and compile *.eo for the proof rules
-  const std::string templatePath =
-      getResourcePath("plugins/model_smt/model_smt.eo");
-  std::ifstream ins(templatePath);
-  if (!ins.is_open())
-  {
-    EO_FATAL() << "ModelSmt: failed to open resource " << templatePath;
-  }
-  std::ostringstream sss;
-  sss << ins.rdbuf();
-  if (ins.bad())
-  {
-    EO_FATAL() << "ModelSmt: failed to read resource " << templatePath;
-  }
-  std::string finalSmt = sss.str();
+  std::string finalSmt = readResource("plugins/model_smt/model_smt.eo");
   // What the signatures said about their symbols, each at the marker the
-  // aggregate it belongs to names, and after those the cases a signature gave
-  // the aggregate itself. A marker no block wrote anything at is
+  // aggregate it belongs to names. A marker no block wrote anything at is
   // written all the same, since the template has to be left with no
   // placeholder in it whatever an input reaches.
   for (const DefsAggregate& a : d_smtDefs.getAggregates())
   {
-    replacePlaceholder(finalSmt, a.d_into,
-                       d_at[a.d_into].str() + d_last[a.d_into].str());
+    replacePlaceholder(finalSmt, a.d_into, d_at[a.d_into].str());
   }
   for (const DefsHelper& h : d_smtDefs.getHelpers())
   {
@@ -299,6 +401,7 @@ void ModelSmt::finalize()
   };
   marker("$SMT_HELPER_PROGS$", d_helperProgs.str());
   marker("$EO_TO_SMT_AUX$", d_eoToSmtAux.str());
+  marker("$EO_TO_SMT_LITERAL_CASES$", d_literalCases.str());
   marker("$SMT_CANONICAL_AUX$", d_smtCanonicalAux.str());
   // Each marker once: two datatypes may be written at one, a regular language
   // standing with the values.

@@ -23,13 +23,18 @@ $NATIVE_DEFS$
 (define-sort ModelId () Real)
 
 (declare-datatypes
-  ((eo.Term 0) (DatatypeDecl 0)  (Datatype 0) (DatatypeCons 0)
+  ((eo.Term 0)
+   ; $begin datatypes
+   (DatatypeDecl 0) (Datatype 0) (DatatypeCons 0)
+   (SmtDatatypeDecl 0) (SmtDatatype 0) (SmtDatatypeCons 0)
+   ; $end datatypes
    (vsm.Value 0) (msm.Map 0) (ssm.Seq 0) (sm.Term 0) (tsm.Type 0)
-   (SmtDatatypeDecl 0) (SmtDatatype 0) (SmtDatatypeCons 0) (SmtBindings 0))
+   (SmtBindings 0))
   (
   (
 $SM_EO_TERM_DECL$
   )
+  ; $begin datatypes
   (
   (edd.nil)
   (edd.cons (edd.cons.arg1 String) (edd.cons.arg2 Datatype) (edd.cons.arg3 DatatypeDecl))
@@ -42,6 +47,19 @@ $SM_EO_TERM_DECL$
   (edtc.unit)
   (edtc.cons (edtc.cons.arg1 eo.Term) (edtc.cons.arg2 DatatypeCons))
   )
+  (
+  (dd.nil)
+  (dd.cons (dd.cons.arg1 String) (dd.cons.arg2 SmtDatatype) (dd.cons.arg3 SmtDatatypeDecl))
+  )
+  (
+  (dt.null)
+  (dt.sum (dt.sum.arg1 SmtDatatypeCons) (dt.sum.arg2 SmtDatatype))
+  )
+  (
+  (dtc.unit)
+  (dtc.cons (dtc.cons.arg1 tsm.Type) (dtc.cons.arg2 SmtDatatypeCons))
+  )
+  ; $end datatypes
   (
 $SM_VALUE_DECL$
   )
@@ -56,18 +74,6 @@ $SM_TERM_DECL$
   )
   (
 $SM_TYPE_DECL$
-  )
-  (
-  (dd.nil)
-  (dd.cons (dd.cons.arg1 String) (dd.cons.arg2 SmtDatatype) (dd.cons.arg3 SmtDatatypeDecl))
-  )
-  (
-  (dt.null)
-  (dt.sum (dt.sum.arg1 SmtDatatypeCons) (dt.sum.arg2 SmtDatatype))
-  )
-  (
-  (dtc.unit)
-  (dtc.cons (dtc.cons.arg1 tsm.Type) (dtc.cons.arg2 SmtDatatypeCons))
   )
   ; the bindings of a let
   (
@@ -134,8 +140,6 @@ $NATIVE_EMBED_DEFS$
 (declare-fun model_push_bindings (SmtModel SmtModel SmtBindings) SmtModel)
 (declare-fun eval_bind (SmtModel SmtBindings sm.Term) vsm.Value)
 (declare-fun eval_fun_apply (SmtModel ModelId tsm.Type tsm.Type vsm.Value) vsm.Value)
-; whether two (e.g. map) value are extensionally equal
-(declare-fun veq_ext (msm.Map msm.Map) Bool)
 
 ;;; Relevant definitions
 
@@ -234,19 +238,8 @@ $SM_DEFS$
   :pattern ((eval_bind M bs F))))
   :named smtx.tbind.def))
 
-; whether two map values are extensionally equal
-(assert (! (forall ((v1 msm.Map) (v2 msm.Map))
-  (! (= (veq_ext v1 v2)
-        (forall ((i vsm.Value)) (= ($smtx_map_lookup v1 i) ($smtx_map_lookup v2 i))))
-  :pattern ((veq_ext v1 v2))))
-  :named smtx.veq_ext.def))
-
-; FIXME
-;(assert (! (forall ((v1 msm.Map) (v2 msm.Map))
-;  (! (= (eval_map_diff v1 v2)
-;        (forall ((i vsm.Value)) (= ($smtx_map_lookup v1 i) ($smtx_map_lookup v2 i))))
-;  :pattern ((veq_ext v1 v2))))
-;  :named smtx.veq_ext.def))
+; $ FIXME: eval_map_diff is declared by plugins/smt_meta/smt-vc.eos and no
+; $ axiom says what it is.
 
 ;;; What a verification condition asks of the model
 

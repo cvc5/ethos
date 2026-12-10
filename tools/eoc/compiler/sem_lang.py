@@ -225,6 +225,27 @@ def read_file(path):
   return Reader(read_text(path), path).read_all()
 
 
+def excluded_features(path):
+  """The features a set says the run is to go without.
+
+  This is asked before anything is compiled, since either set may say it and
+  what both compile to has it in its head. So the forms are read for this alone
+  here, and read again as entries of the set where the set is compiled, see
+  read_config.
+  """
+  out = []
+  for _doc, node in Reader(read_text(path), path).read_all():
+    head = node.head()
+    if head is None or not head.is_sym('define-feature'):
+      continue
+    if len(node.items) != 3 or node.items[1].kind != 'sym' \
+            or node.items[2].kind != 'kw' or node.items[2].val != ':exclude':
+      die('%s: a feature is one the run has unless the set says otherwise, so '
+          'what is said of one is (define-feature <name> :exclude)' % path)
+    out.append(node.items[1].val)
+  return out
+
+
 def applied(head, xs):
   """A symbol given its arguments, or the symbol itself if it takes none."""
   return '(%s%s)' % (head, ''.join(' ' + x for x in xs)) if xs else head
@@ -608,6 +629,13 @@ class Vocab:
       return level
     return ls[i] or level
 
+  def surface(self, types):
+    """Types of the embedding as a set names them, e.g. SmtTerm for $smt_Term
+    and <bool> for $native_Bool."""
+    spelt = {'$native_' + v: k for k, v in self.spellings.items()}
+    return re.sub(r'\$\w+', lambda m: spelt.get(
+        m.group(0), m.group(0).replace('$smt_', 'Smt')), types)
+
   def numeral(self, value, level, entry):
     """A whole number, as the vocabulary of a level writes one.
 
@@ -751,7 +779,7 @@ def read_spelling(out, name, params, body):
     if not n and op.isdigit():
       out.ints[('native', int(op))] = name
     return
-  # A whole number of another level, e.g. $vsm_z_zero for ($vsm_numeral 0).
+  # A name for a whole number of another level, i.e. a define over one above.
   for level, wrap in NUMERAL.items():
     if head == wrap and not params and len(args) == 1 \
             and args[0].kind == 'sym':
@@ -816,7 +844,8 @@ def excludes(blocks):
   that stage runs.
   """
   return [(e.name, e.decls.noun) for b in blocks for e in b.entries()
-          if isinstance(e, Symbol) and e.has('exclude')]
+          if isinstance(e, Symbol) and e.has('exclude')
+          and e.decls.noun != 'feature']
 
 
 def rule_args(blocks):
@@ -860,11 +889,12 @@ def counts(blocks):
         out['programs'] += 1
         continue
       out[e.decls.noun + 's'] += 1
-      for a in ('exclude', 'lean', 'args'):
+      for a in ('lean', 'args'):
         if e.has(a):
           out[a] += 1
-      if e.has('keep') or e.decls.keep:
+      if e.has('keep'):
         out['keep'] += 1
+  out['exclude'] = len(excludes(blocks))
   return out
 
 
@@ -1031,6 +1061,12 @@ AGGREGATES = {
 }
 
 
+# The one aggregate that a case given by :case does name. What such a case of
+# the evaluator matches it binds as terms, so nothing in it stands for a value
+# already, and which model each term is evaluated in is what it is there to say.
+NAMED_BY_CASE = '$smtx_model_eval'
+
+
 def embedded(name, entry, ctx):
   """A `$`-name as the configuration is to write it.
 
@@ -1040,6 +1076,8 @@ def embedded(name, entry, ctx):
   so is naming a native, which the configuration names in quotes, or an
   aggregate, which the place a name stands in already says.
   """
+  if name == NAMED_BY_CASE and entry.name == CASE_OF + name:
+    return name
   if name in AGGREGATES:
     die('%s: %s is the aggregate this case is a part of, so no case names it: '
         '%s' % (entry.name, name, AGGREGATES[name]))
@@ -1310,6 +1348,69 @@ def substitute(node, env):
 # A program of the embedding
 # -----------------------------------------------------------------------------
 
+# The attribute by which an entry gives a program a case that is the entry's
+# own, and what the program holding such a case is called, which is this before
+# the name of the program it is a case of. See Symbol._given.
+CASE = 'case'
+CASE_OF = '$eoc_case_'
+
+
+def merged_params(who, params):
+  """The parameters of a program, each declared once.
+
+  Two cases may take a name apart the same way: the parameters of a program are
+  of the program, not of a case of it.
+  """
+  seen = {}
+  for p in params:
+    v = p[1:].split()[0]
+    if seen.setdefault(v, p) != p:
+      die('%s: %s is declared as %s and as %s' % (who, v, seen[v], p))
+  return list(seen.values())
+
+
+def aggregate_signatures(decls):
+  """What each aggregate the cases of a set are spliced into takes and gives, by
+  the name of its program."""
+  return {a.program: (a.takes, a.gives) for s in decls.shapes
+          for a in s.aggregates.values() if a.program is not None}
+
+
+def program_signatures(blocks, decls):
+  """What each program that a set may give a case takes and gives: an aggregate,
+  one the set writes out, and the one a symbol evaluates by."""
+  out = aggregate_signatures(decls)
+  for b in blocks:
+    for e in b.entries():
+      if isinstance(e, Program):
+        out[e.name] = e.sig.raw, e.ret.raw
+        continue
+      for a in e.decls.aggregates.values():
+        if a.helper is not None and e.has(a.helper_attr):
+          takes = ' '.join([a.helper_arg] * len(e.params))
+          out[a.helper_of(e)] = '(%s)' % takes, a.helper_gives
+  return out
+
+
+def given_cases(blocks, signatures):
+  """The cases the entries of a set give, as (entry, binders), by the program
+  each is a case of."""
+  out = {}
+  for b in blocks:
+    for e in b.entries():
+      for binders, app, _ in e.get(CASE, ()):
+        if (app.head() is None or binders.kind != 'list'
+            or any(len(p.items or ()) != 2 for p in binders.items)):
+          die('%s: :%s is written ((name type)...) <application> <return>'
+              % (e.name, CASE))
+        name = app.head().val
+        if name not in signatures:
+          die('%s: :%s gives a case of a program of the set or of an '
+              'aggregate, and %s is neither' % (e.name, CASE, name))
+        out.setdefault(name, []).append((e, binders))
+  return out
+
+
 class Program(Entry):
   """One program of the embedding, i.e. a block a symbol's cases name.
 
@@ -1379,18 +1480,20 @@ class Program(Entry):
     body = cast(ret, scope, self, ctx, lv) if lv else ret.raw
     return case.laid_out([args.laid_out([self.name] + parts), body])
 
-  # Whether it is the one case a symbol gave by :<key>-fallback, which is the
-  # one way a program may be named after an aggregate, see Symbol._fallback.
-  fallback = False
-
   def render(self, ctx):
-    key = aggregate_programs(ctx.decls).get(self.name)
-    if not self.fallback and key is not None:
+    if self.name in aggregate_signatures(ctx.decls):
       die('%s: a program may not be named after an aggregate; a case of %s '
           'that matches more than one symbol is given by the symbol it is '
-          'about, as :%s (binder...) <pattern> <return>'
-          % (self.name, self.name, fallback_attr(key)))
-    parts = ['program', self.name, declared_type(self.node.items[2], self, ctx),
+          'about, as :%s (binder...) <application> <return>'
+          % (self.name, self.name, CASE))
+    # What the cases other entries give it bind is declared by it too, since
+    # that is where they are spliced.
+    params = declared_type(self.node.items[2], self, ctx)
+    own = [declared_type(p, self, ctx) for p in self.node.items[2].items]
+    given = merged_params(self.name, own + ctx.given_params(self.name))
+    if len(given) > len(own):
+      params = '(%s)' % ' '.join(given)
+    parts = ['program', self.name, params,
              ':signature', declared_type(self.sig, self, ctx),
              declared_type(self.ret, self, ctx),
              self.cases.laid_out([self.case(c, ctx)
@@ -1402,19 +1505,6 @@ class Program(Entry):
       # input declares.
       out.append('(echo "eoc-keep symbol %s")' % self.name)
     return '\n'.join(out + [self.node.laid_out(parts)])
-
-
-def fallback_attr(key):
-  """The attribute that gives a fallback case of the aggregate of `key`, e.g.
-  :term-fallback for $eo_to_smt."""
-  return key + '-fallback'
-
-
-def aggregate_programs(decls):
-  """The aggregates a set's cases are spliced into, each by the name of its
-  program, with the attribute a symbol gives a case of it under."""
-  return {a.program: a.key for s in decls.shapes
-          for a in s.aggregates.values() if a.program is not None}
 
 
 def parse_program(node, path, macros):
@@ -1553,6 +1643,10 @@ class Symbol(Entry):
 
   def render(self, ctx, stage='model'):
     model = stage == 'model'
+    if self.decls.noun == 'feature':
+      # The head of the generated file is what says so to the stages, see
+      # head_lines in sem_compile.py.
+      return ''
     if self.has('exclude'):
       # The compilation has no place for this one, so instead of a model it
       # says so: the desugar stage reads a directive of the generated file and
@@ -1562,12 +1656,10 @@ class Symbol(Entry):
       return ('(echo "eoc-exclude %s %s")' % (self.decls.noun, self.name)
               if model else '')
     out = []
-    if model and (self.has('keep') or self.decls.keep):
+    if model and self.has('keep'):
       # The entry is the embedding's own, so its block stands whether or not
       # the input declares it: the stage reads the directive, see
-      # DefsBlock::d_keep, the way the desugar stage reads an exclusion. A
-      # kind of entity may be the embedding's own throughout, as its types
-      # are, and then every entry of it says this without writing it.
+      # DefsBlock::d_keep, the way the desugar stage reads an exclusion.
       out.append('(echo "eoc-keep symbol %s")' % self.name)
     if model:
       cons = self.decls.constructor_for(self)
@@ -1589,11 +1681,8 @@ class Symbol(Entry):
         out.append(self._case(agg, ctx))
       elif self._defaulted(key):
         out.append(self._default(agg, ctx))
-    for key in self.decls.order:
-      agg = self.decls.aggregates[key]
-      if agg.stage == stage:
-        out.extend(self._fallback(agg, ctx, f)
-                   for f in self.get(fallback_attr(key), ()))
+    if model:
+      out.extend(self._given(ctx, c) for c in self.get(CASE, ()))
     if not out:
       # What it says may reach a file other than the definitions one -- the
       # Lean text of a method does, and so does what it says to a stage other
@@ -1668,45 +1757,35 @@ class Symbol(Entry):
     rhs = applied(agg.default + self.name, stands)
     return agg.render(self, [(agg.head(self, xs), rhs)], ctx, n)
 
-  # -- a case of an aggregate not headed by the symbol ------------------------
+  # -- a case of a program that is the entry's own ----------------------------
 
-  def _fallback(self, agg, ctx, given):
-    """A case the symbol gives an aggregate that matches more than the symbol
-    applied to its arguments, e.g. any application headed by a lambda.
+  def _given(self, ctx, given):
+    """A case the entry gives a program that is not about it alone.
 
-    It is written `:<key>-fallback (binder...) <pattern> <return>`. The stage
-    splices it into the aggregate after every symbol's own case, so what
-    matches a symbol is never taken by it, and it is the symbol's: it is
-    written exactly when the symbol is. The binders are what says which names
-    of the case are variables; they are names the aggregate's program declares
-    in the template, since a case is spliced into that program and its own
-    declarations are not, see plugins/model_smt/model_smt.eo.
+    It is written `:case (binder...) <application> <return>`, where what is
+    applied is the program: an aggregate, as where a symbol says what any
+    application headed by a lambda means, or a program of the set, as where a
+    type says when two values of it are equal. The case is there exactly when
+    the entry is. The stage writes it after the cases that symbols say of an
+    aggregate, and before what the program says of whatever is left.
 
-    It compiles to a program of the aggregate's own name, holding the one
-    case, which is how the stage is told a case goes after the others, see
-    DefsBlock::d_last.
+    The binders say which names of the case are variables. A program of the set
+    declares them, see Program.render; an aggregate is declared in the
+    template, see plugins/model_smt/model_smt.eo, so they are names it declares
+    there.
+
+    It compiles to a program named CASE_OF and the name of the program, holding
+    the one case, see DefsBlock::d_cases.
     """
-    binders, pat, body = given
-    if agg.program is None:
-      die('%s: :%s gives a case of %s, which the model does not splice'
-          % (self.name, fallback_attr(agg.key), agg.of))
-    if binders.kind != 'list':
-      die('%s: :%s is written (binder...) <pattern> <return>'
-          % (self.name, fallback_attr(agg.key)))
-    # What a case of the aggregate is given beside its subject, the model of an
-    # evaluation, is declared and matched here too.
-    # It is read as a program of the set is, so the types the aggregate is
-    # declared over are named as a set names them, SmtTerm for $smt_Term.
-    def surface(t):
-      return re.sub(r'\$smt_(\w)', lambda m: 'Smt' + m.group(1).upper(), t)
-    context = ''.join('(%s %s) ' % (v, surface(t)) for v, t in agg.context)
-    given_ctx = ''.join('%s ' % v for v, _ in agg.context)
-    text = ('(program %s (%s%s)\n  :signature %s %s\n  (\n  ((%s %s%s)\n    %s)\n  )\n)'
-            % (agg.program, context, binders.raw[1:-1], surface(agg.takes),
-               surface(agg.gives), agg.program, given_ctx, pat.raw, body.raw))
-    prog = parse_program(Reader(text, self.name).read_all()[0][1], self.name, {})
-    prog.fallback = True
-    return prog.render(ctx)
+    binders, app, body = given
+    takes, gives = (ctx.vocab.surface(t)
+                    for t in ctx.signatures[app.head().val])
+    name = CASE_OF + app.head().val
+    text = ('(program %s %s\n  :signature %s %s\n  (\n  (%s\n    %s)\n  )\n)'
+            % (name, binders.raw, takes, gives,
+               app.laid_out([name] + [i.raw for i in app.items[1:]]), body.raw))
+    node = Reader(text, self.name).read_all()[0][1]
+    return parse_program(node, self.name, {}).render(ctx)
 
   # -- the program written over what the arguments evaluate to ----------------
 

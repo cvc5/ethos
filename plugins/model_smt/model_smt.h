@@ -82,6 +82,8 @@ class ModelSmt : public StdPlugin
   ~ModelSmt();
   /** Remember constant declarations for model-semantics generation. */
   void bind(const std::string& name, const Expr& e) override;
+  /** Remember the literals the input gives a type to. */
+  void setLiteralTypeRule(Kind k, const Expr& t) override;
   /** Emit the generated EO file containing SMT-LIB model semantics. */
   void finalize() override;
 
@@ -116,11 +118,6 @@ class ModelSmt : public StdPlugin
    */
   std::map<std::string, std::stringstream> d_at;
   /**
-   * The cases given an aggregate by a program of its own name, which are
-   * written at its marker after everything in d_at; see DefsBlock::d_last.
-   */
-  std::map<std::string, std::stringstream> d_last;
-  /**
    * Those of the markers that take the cases of an aggregate rather than
    * whole programs, which are the ones written under the aggregate they feed
    * and so indented by two.
@@ -134,6 +131,13 @@ class ModelSmt : public StdPlugin
   /** Auxiliary definitions used by the canonicity of values, which stand after
    * the programs over types they call, see DefsBlock::d_canonicalAux. */
   std::stringstream d_smtCanonicalAux;
+  /**
+   * The kinds of literal the input declares, i.e. those that declare-consts
+   * gives a type of the input to.
+   */
+  std::set<Kind> d_literals;
+  /** The cases of $eo_to_smt for the literals, see loadDefs. */
+  std::stringstream d_literalCases;
   /** Constant declarations in parser order. */
   std::vector<std::pair<std::string, Expr>> d_declSeen;
 };

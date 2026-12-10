@@ -1,0 +1,14 @@
+; A propositional calculus, i.e. one that declares no type but the builtin
+; Bool. Compiled under propositional.eos, which leaves out the datatypes, see
+; ../compiler/sem_features.py.
+(declare-const not (-> Bool Bool))
+(declare-const or (-> Bool Bool Bool) :right-assoc-nil false)
+
+(declare-rule or_elim ((F Bool) (Gs Bool :list))
+  :premises ((or F Gs) (not F))
+  :conclusion Gs
+)
+(declare-rule contra ((F Bool))
+  :premises (F (not F))
+  :conclusion false
+)

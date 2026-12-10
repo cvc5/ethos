@@ -119,6 +119,7 @@ $EO_UOP_DECLS$
 (define $eot_Var ((s $eo_Term) (T $eo_Term))
   ($emb_Var s T))
 
+; $begin datatypes
 (declare-parameterized-const $emb_DatatypeType
   ((s $native_String :opaque) (d $eo_DatatypeDecl :opaque))
   $eo_Term)
@@ -154,6 +155,7 @@ $EO_UOP_DECLS$
   ((s $native_String) (d $eo_DatatypeDecl) (ci $native_Nat)
    (ai $native_Nat))
   ($emb_DtSel s d ci ai))
+; $end datatypes
 
 ; uninterpreted sorts
 (declare-parameterized-const $emb_USort ((n $native_Nat :opaque)) $eo_Term)
@@ -167,6 +169,7 @@ $EO_UOP_DECLS$
   ((n $native_Nat) (T $eo_Term))
   ($emb_UConst n T))
 
+; $begin datatypes
 ;;; Constructors for SMT-LIB datatypes and datatype constructors
 
 ; A constructor having no arguments
@@ -203,6 +206,7 @@ $EO_UOP_DECLS$
   $eo_DatatypeDecl)
 (define $edd_cons ((s $native_String) (d $eo_Datatype) (dd $eo_DatatypeDecl))
   ($emb_edd.cons s d dd))
+; $end datatypes
 
 ;;; Utilities
 
@@ -821,6 +825,7 @@ $EO_UOP_DECLS$
 
 ; forward declaration
 
+; $begin datatypes
 (program $eo_dtc_resolve
   ((s $native_String) (T $eo_Term) (c $eo_DatatypeCons) (dd $eo_DatatypeDecl))
   :signature ($eo_DatatypeCons $eo_DatatypeDecl) $eo_DatatypeCons
@@ -926,6 +931,7 @@ $EO_UOP_DECLS$
   (($eo_dt_selectors t) ($eo_dt_selectors_main t))
   )
 )
+; $end datatypes
 
 ;;; further helpers
 

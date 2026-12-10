@@ -154,21 +154,73 @@ std::string StdPlugin::getOutputPath(const std::string& relativePath)
   return path;
 }
 
+void StdPlugin::excludeFeature(const std::string& name)
+{
+  s_excludedFeatures.insert(name);
+}
+
+bool StdPlugin::hasFeature(const std::string& name)
+{
+  return s_excludedFeatures.count(name) == 0;
+}
+
+void StdPlugin::reportExcluded(const std::string& feature,
+                               const std::string& said)
+{
+  EO_FATAL() << said << ", but the semantics says the calculus has no "
+             << feature << ", with (define-feature " << feature << " :exclude)";
+}
+
+std::string StdPlugin::readWhole(const std::string& relativePath)
+{
+  const std::string path = getResourcePath(relativePath);
+  std::ifstream in(path);
+  if (!in.is_open())
+  {
+    EO_FATAL() << "StdPlugin: failed to open resource " << path;
+  }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  if (in.bad())
+  {
+    EO_FATAL() << "StdPlugin: failed to read resource " << path;
+  }
+  return ss.str();
+}
+
+std::string StdPlugin::readResource(const std::string& relativePath)
+{
+  return selectFeatures(
+      readWhole(relativePath), s_excludedFeatures, relativePath);
+}
+
+std::map<std::string, std::string> StdPlugin::excludedNames(
+    const std::string& relativePath)
+{
+  std::map<std::string, std::string> ret;
+  const std::string whole = readWhole(relativePath);
+  for (const std::string& f : s_excludedFeatures)
+  {
+    const std::set<std::string> kept =
+        definedNames(selectFeatures(whole, {f}, relativePath));
+    for (const std::string& n : definedNames(whole))
+    {
+      if (kept.count(n) == 0)
+      {
+        ret[n] = f;
+      }
+    }
+  }
+  return ret;
+}
+
 std::string StdPlugin::emitResourceFile(
     const std::string& resourcePath,
     const std::string& outputPath,
     const std::vector<Replacement>& replacements,
     bool replAll) const
 {
-  std::ifstream in(getResourcePath(resourcePath));
-  if (!in.is_open())
-  {
-    EO_FATAL() << "MetaReducePlugin: failed to open resource " << resourcePath;
-  }
-
-  std::ostringstream ss;
-  ss << in.rdbuf();
-  std::string rendered = ss.str();
+  std::string rendered = readResource(resourcePath);
   for (const Replacement& repl : replacements)
   {
     // a tag that does not occur in the template is silently ignored by the
@@ -206,20 +258,16 @@ std::string StdPlugin::emitResourceFile(
 
 void StdPlugin::copyResourceToOutput(const std::string& relativePath)
 {
-  std::ifstream in(getResourcePath(relativePath));
-  if (!in.is_open())
-  {
-    EO_FATAL() << "StdPlugin: failed to open resource " << relativePath;
-  }
   std::string outPath = getOutputPath(relativePath);
   std::ofstream out(outPath);
   if (!out.is_open())
   {
     EO_FATAL() << "StdPlugin: failed to open output " << outPath;
   }
-  out << in.rdbuf();
+  out << readResource(relativePath);
 }
 
+std::set<std::string> StdPlugin::s_excludedFeatures;
 std::string StdPlugin::s_plugin_path = StdPlugin::initializePluginPath();
 std::string StdPlugin::s_plugin_output_path =
     StdPlugin::initializePluginOutputPath();

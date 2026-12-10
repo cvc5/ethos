@@ -104,11 +104,6 @@
 ; native the way a literal is but built by the embedding itself.
 (define $sm_true () ($sm_Boolean $native_true))
 (define $sm_false () ($sm_Boolean $native_false))
-(define $sm_z_zero () ($sm_Numeral $native_z_zero))
-(define $sm_z_one () ($sm_Numeral $native_z_one))
-(define $sm_q_zero () ($sm_Rational $native_q_zero))
-(define $sm_binary_bit_false () ($sm_Binary $native_z_one $native_z_zero))
-(define $sm_binary_bit_true () ($sm_Binary $native_z_one $native_z_one))
 
 ; An application of a Eunoia term
 (declare-parameterized-const $emb_sm.Apply
@@ -122,6 +117,7 @@
   $smt_Term)
 (define $sm_Var ((s $native_String) (T $smt_Type)) ($emb_sm.Var s T))
 
+; $begin datatypes
 ; the ci^th constructor of datatype ($tsm_Datatype s dd).
 (declare-parameterized-const $emb_sm.DtCons
   ((s $native_String :opaque) (d $smt_DatatypeDecl :opaque)
@@ -148,6 +144,7 @@
   $smt_Term)
 (define $sm_DtTester ((s $native_String) (d $smt_DatatypeDecl) (ci $native_Nat))
   ($emb_sm.DtTester s d ci))
+; $end datatypes
 
 ; uninterpreted constants
 (declare-parameterized-const $emb_sm.UConst
@@ -171,17 +168,7 @@
 ; the two spelt out of the ones above.
 ;$SMT_TYPE_CONSTRUCTORS$
 
-; The Array type (for terms), which is the map its values are of. It and the
-; String below are one of the types above under a second name rather than
-; types of their own, and stand here rather than in a set because a bare name
-; at type level is $tsm_X whichever signature writes it: an input that names an
-; array is written against this, and a macro would carry only across the files
-; of the one set that declared it.
-(define $tsm_Array ((Ti $smt_Type) (Te $smt_Type)) ($emb_tsm.Map Ti Te))
-
-; The String, type a sequence of chars
-(define $tsm_String () ($tsm_Seq $tsm_Char))
-
+; $begin datatypes
 ; A datatype is a type containing (1) its name, and (2) its structure.
 ; Its name can be understood as a binder under which ($tsm_TypeRef <name>) is
 ; a recursive reference to the (most recently bound) instance of a datatype
@@ -229,6 +216,7 @@
 ;        ($dt_sum
 ;           $dtc_unit ; nil
 ;           $dt_null))))
+; $end datatypes
 
 
 
@@ -278,13 +266,6 @@
 ; The values the embedding names, each of one it is given above.
 (define $vsm_true () ($vsm_Boolean $native_true))
 (define $vsm_false () ($vsm_Boolean $native_false))
-(define $vsm_z_zero () ($vsm_Numeral $native_z_zero))
-(define $vsm_z_one () ($vsm_Numeral $native_z_one))
-(define $vsm_r_zero () ($vsm_Real $native_r_zero))
-(define $vsm_binary_empty () ($vsm_Binary $native_z_zero $native_z_zero))
-(define $vsm_binary_bit_false () ($vsm_Binary $native_z_one $native_z_zero))
-(define $vsm_binary_bit_true () ($vsm_Binary $native_z_one $native_z_one))
-(define $vsm_string_empty () ($vsm_Seq ($ssm_empty $tsm_Char)))
 
 ; The two programs over an applied value, which stand with the constructors
 ; they are written over rather than with the rest of the helpers.
@@ -296,6 +277,7 @@
 (program $smtx_model_eval () :signature ($smt_Model $smt_Term) $smt_Value)
 (program $smtx_typeof () :signature ($smt_Term) $smt_Type)
 
+; $begin datatypes
 ; The helpers over datatype declarations, whose bodies the target writes: what
 ; a datatype *means* is said in tools/eoc/semantics/smt.eos, and what stands
 ; here is the little of it this file has to name, the type of a datatype and
@@ -304,19 +286,17 @@
 (program $smtx_dd_lookup () :signature ($native_String $smt_DatatypeDecl) $smt_Datatype)
 (program $smtx_dd_has_dt () :signature ($native_String $smt_DatatypeDecl) $native_Bool)
 (program $smtx_decl_wf_rec () :signature ($smt_DatatypeDecl $smt_DatatypeDecl) $native_Bool)
-(program $smtx_inhabited_type () :signature ($smt_Type) $native_Bool)
 (program $smtx_decl_inhabited () :signature ($native_String $smt_DatatypeDecl) $native_Bool)
-(program $smtx_typeof_guard () :signature ($smt_Type $smt_Type) $smt_Type)
+(program $smtx_datatype_decl_default () :signature ($native_String $smt_DatatypeDecl $smt_DatatypeDecl) $smt_Value)
+(program $smtx_datatype_decl_bounded () :signature ($smt_USortDom $native_Bool $smt_DatatypeDecl $smt_DatatypeDecl $smt_DatatypeDecl) $smt_DatatypeDecl)
 (program $smtx_apply_arg_nth_value () :signature ($smt_Value $native_Nat $native_Nat) $smt_Value)
-
-;;; dt resolve
-
-
-
-
 
 (define $smtx_dd_resolve ((s $native_String) (dd $smt_DatatypeDecl))
   ($smtx_dt_resolve ($smtx_dd_lookup s dd) dd))
+; $end datatypes
+
+(program $smtx_inhabited_type () :signature ($smt_Type) $native_Bool)
+(program $smtx_typeof_guard () :signature ($smt_Type $smt_Type) $smt_Type)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; Well-foundedness for types
 
@@ -324,8 +304,6 @@
 (program $smtx_type_bounded () :signature ($smt_USortDom $native_Bool $smt_Type) $native_Bool)
 (program $smtx_is_finite_type () :signature ($smt_USortDom $smt_Type) $native_Bool)
 (program $smtx_type_default () :signature ($smt_Type) $smt_Value)
-(program $smtx_datatype_decl_default () :signature ($native_String $smt_DatatypeDecl $smt_DatatypeDecl) $smt_Value)
-(program $smtx_datatype_decl_bounded () :signature ($smt_USortDom $native_Bool $smt_DatatypeDecl $smt_DatatypeDecl $smt_DatatypeDecl) $smt_DatatypeDecl)
 (program $smtx_value_canonical () :signature ($smt_USortDom $smt_Value) $native_Bool)
 
 (define $smtx_type_wf_component_rec ((T $smt_Type))
@@ -423,9 +401,11 @@
   :signature ($smt_Model $smt_Value $smt_Value) $smt_Value
   (
   (($smtx_model_eval_apply M v $vsm_NotValue)    $vsm_NotValue)
+  ; $begin datatypes
   ; If a Herbrand interpretation, apply it to the next value.
   (($smtx_model_eval_apply M ($vsm_DtCons s dd n) i) ($vsm_Apply ($vsm_DtCons s dd n) i))
   (($smtx_model_eval_apply M ($vsm_Apply f v) i) ($vsm_Apply ($vsm_Apply f v) i))
+  ; $end datatypes
   ; Call the native apply lookup
   (($smtx_model_eval_apply M ($vsm_Fun e T U) i)
     ($native_apply_5 "eval_fun_apply" M e T U i))
@@ -434,6 +414,7 @@
   )
 )
 
+; $begin datatypes
 ;;; Datatypes
 
 
@@ -473,6 +454,7 @@
     ($vsm_Boolean ($native_veq ($smtx_apply_head_value v1) ($vsm_DtCons s dd n))))
   )
 )
+; $end datatypes
 
 (program $smtx_model_eval
   ((M $smt_Model) (f $smt_Term) (v $smt_Value) (T $smt_Type) (dd $smt_DatatypeDecl)
@@ -492,12 +474,14 @@
   ; These calls will reference helper methods above, e.g. of the form
   ; $smtx_model_eval_*, or call builtin methods e.g. $smtx_eval_exists_rec.
 ;$SMT_EVAL_CASES$
+  ; $begin datatypes
   ; datatypes
   (($smtx_model_eval M ($sm_DtCons s dd i)) ($vsm_DtCons s dd i))
   (($smtx_model_eval M ($sm_apply ($sm_DtSel s dd i j) x1))
     ($smtx_model_eval_dt_sel M s dd i j ($smtx_model_eval M x1)))
   (($smtx_model_eval M ($sm_apply ($sm_DtTester s dd i) x1))
     ($smtx_model_eval_dt_tester s dd i ($smtx_model_eval M x1)))
+  ; $end datatypes
   ; Apply case. We evaluate f and x1 separately and then call the
   ; $smtx_model_eval_apply above. We expect f to be an uninterpreted
   ; function whose model evaluation is an SMT-LIB map in this case.
@@ -527,6 +511,7 @@
   :signature ($smt_Term) $smt_Type
   (
 ;$SMT_TYPEOF_CASES$
+  ; $begin datatypes
   ; datatypes
   (($smtx_typeof ($sm_DtCons s dd i))
     ($smtx_typeof_guard_wf ($tsm_Datatype s dd)
@@ -544,6 +529,7 @@
       ($smtx_typeof_apply
         ($tsm_FunType ($tsm_Datatype s dd) $tsm_Bool)
         ($smtx_typeof x1))))
+  ; $end datatypes
   ; other
   (($smtx_typeof ($sm_apply f x1))  ($smtx_typeof_apply ($smtx_typeof f) ($smtx_typeof x1)))
   (($smtx_typeof ($sm_Var s T))     ($smtx_typeof_guard_wf T T))
@@ -560,6 +546,7 @@
 (program $eo_to_smt ((T Type)) :signature (T) $smt_Term)
 (program $eo_to_smt_type () :signature (Type) $smt_Type)
 
+; $begin datatypes
 (program $eo_to_smt_datatype_cons ((U $eo_Term) (c $eo_DatatypeCons))
   :signature ($eo_DatatypeCons) $smt_DatatypeCons
   (
@@ -586,6 +573,7 @@
   (($eo_to_smt_datatype_decl $edd_nil) $dd_nil)
   )
 )
+; $end datatypes
 
 ; auxiliary definitions for defining $eo_to_smt / $eo_to_smt_type
 ;$EO_TO_SMT_AUX$
@@ -601,6 +589,7 @@
   :signature (Type) $smt_Type
   (
   (($eo_to_smt_type Bool)                     $tsm_Bool)
+  ; $begin datatypes
   (($eo_to_smt_type ($eot_DatatypeType s dd))
     ($native_ite ($eo_to_smt_reserved_datatype_name s) $tsm_none
       ($tsm_Datatype s ($eo_to_smt_datatype_decl dd))))
@@ -611,6 +600,7 @@
     (eo::define ((S1 ($eo_to_smt_type T1)))
     (eo::define ((S2 ($eo_to_smt_type T2)))
       ($smtx_typeof_guard S1 ($smtx_typeof_guard S2 ($tsm_DtcAppType S1 S2))))))
+  ; $end datatypes
   (($eo_to_smt_type ($eot_USort i))           ($tsm_USort i))
   (($eo_to_smt_type (-> T1 T2))
     (eo::define ((S1 ($eo_to_smt_type T1)))
@@ -630,18 +620,18 @@
   :signature (T) $smt_Term
   (
   (($eo_to_smt ($eot_bool b))        ($sm_Boolean b))
-  (($eo_to_smt ($eot_numeral n))     ($sm_Numeral n))
-  (($eo_to_smt ($eot_rational r))    ($sm_Rational r))
-  (($eo_to_smt ($eot_string s))      ($sm_String s))
-  (($eo_to_smt ($eot_binary w n))    ($sm_Binary w n))
+  ; the literals the target has, see ModelSmt::loadDefs
+;$EO_TO_SMT_LITERAL_CASES$
   (($eo_to_smt ($eot_Var ($eot_string s) T))
                                      ($sm_Var s ($eo_to_smt_type T)))
+  ; $begin datatypes
   (($eo_to_smt ($eot_DtCons s dd i))
     ($native_ite ($eo_to_smt_reserved_datatype_name s) $sm_none
       ($sm_DtCons s ($eo_to_smt_datatype_decl dd) i)))
   (($eo_to_smt ($eot_DtSel s dd i j))
     ($native_ite ($eo_to_smt_reserved_datatype_name s) $sm_none
       ($sm_DtSel s ($eo_to_smt_datatype_decl dd) i j)))
+  ; $end datatypes
   (($eo_to_smt ($eot_UConst i T))    ($sm_UConst ($native_uconst_id i) ($eo_to_smt_type T)))
 ;$EO_TO_SMT_CASES$
   (($eo_to_smt (f y))               ($sm_apply ($eo_to_smt f) ($eo_to_smt y)))

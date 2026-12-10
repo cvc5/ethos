@@ -10,6 +10,7 @@
 #ifndef PLUGIN_UTILS_H
 #define PLUGIN_UTILS_H
 
+#include <set>
 #include <string>
 
 namespace ethos {
@@ -122,6 +123,31 @@ std::string getParseDefSurfaceName(const std::string& name);
  * definitions and not the reasons a compiler had for putting them there.
  */
 std::string dropResourceNotes(const std::string& text);
+
+/**
+ * The text of a template with the regions of the excluded features taken out.
+ *
+ * A region is the lines between one whose comment is `$begin NAME` and the one
+ * whose comment is `$end NAME`, the comment being written as the template
+ * writes one: `;`, `--` or `//`. What stands after a `$else NAME` in it is
+ * kept where the feature is excluded instead. Regions nest. The marks
+ * themselves are dropped whether or not the region is, so a template says the
+ * same thing it would say without them wherever nothing is excluded. name is
+ * what an error calls the template.
+ *
+ * tools/eoc/compiler/sem_features.py says which features there are. Only the
+ * templates have marks: what a semantics file says of a feature is taken by
+ * need, see DefsFile::select in plugins/model_smt/defs_reader.h.
+ */
+std::string selectFeatures(const std::string& text,
+                           const std::set<std::string>& excluded,
+                           const std::string& name);
+
+/**
+ * The names the text of a template defines, i.e. those of every program,
+ * define and constant that opens a line of it.
+ */
+std::set<std::string> definedNames(const std::string& text);
 
 /**
  * The text with no line ending in a blank.

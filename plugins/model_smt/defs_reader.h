@@ -105,16 +105,26 @@ struct DefsBlock
   std::string d_sym;
   /** The names it defines. */
   std::set<std::string> d_defs;
-  /** The names it uses that it does not define. */
-  std::set<std::string> d_uses;
   /**
-   * Those of d_uses that only the cases of d_last name. Those cases are
-   * written after every block's, so what they name is placed where the rest
-   * of the input places it rather than ahead of this block, and the cases of
-   * the other aggregates stand in the order they would without them. See
-   * orderByDeclarations.
+   * The names it uses that it does not define, together with those that the
+   * natives it calls name in their own text, which `(echo "eoc-needs X...")`
+   * is what says.
    */
-  std::set<std::string> d_lastUses;
+  std::set<std::string> d_uses;
+  /** What the natives it calls name, see d_uses. */
+  std::set<std::string> d_needs;
+  /**
+   * Those of d_defs that have to be written before whatever calls them, i.e.
+   * the programs but for those that are forward declared, see DefsHelper.
+   */
+  std::set<std::string> d_ordered;
+  /**
+   * Those of d_uses that only d_cases names. Those cases are written in the
+   * program each is of, so it is there that what they name has to stand
+   * rather than ahead of this block, and the cases of the aggregates stand in
+   * the order they would without them. See orderByDeclarations.
+   */
+  std::set<std::string> d_caseUses;
   /**
    * Whether the block stands whether or not the input declares its symbol,
    * which `(echo "eoc-keep symbol X")` is what says. A few symbols are the
@@ -181,13 +191,19 @@ struct DefsBlock
    */
   std::map<std::string, std::vector<std::string>> d_at;
   /**
-   * The cases the block gives an aggregate by a program of that aggregate's
-   * own name, keyed by the aggregate's marker as d_at is. They are written
-   * after the cases every block contributes, so a case that matches more than
-   * a symbol applied to its arguments, e.g. any application of a certain
-   * shape, is tried only once every symbol's own case has been.
+   * The cases the block gives a program that is not about it alone, keyed by
+   * that program, each given by a program named `$eoc_case_` and the name of
+   * it. They are there where the block is, so that two regular languages are
+   * equal when they accept the same words is said by the type of them, and
+   * equality names no such type in a calculus that has only Booleans.
+   *
+   * They stand before what the program says of whatever is left: in one that
+   * another block defines, before its own cases, see addCases; in an
+   * aggregate, after the cases that every block contributes, so a case that
+   * matches any application of a certain shape is tried only once every
+   * symbol's own has been.
    */
-  std::map<std::string, std::vector<std::string>> d_last;
+  std::map<std::string, std::vector<std::string>> d_cases;
 };
 
 /**
@@ -216,6 +232,19 @@ class DefsFile
   }
   /** The programs written over values it declares, see DefsHelper. */
   const std::vector<DefsHelper>& getHelpers() const { return d_helpers; }
+  /**
+   * The features of the embedding the file was compiled without, which its
+   * head says as `; $eoc-exclude feature <name>`.
+   */
+  const std::set<std::string>& getExcludedFeatures() const
+  {
+    return d_excludedFeatures;
+  }
+  /** Whether a block of the file defines name. */
+  bool defines(const std::string& name) const
+  {
+    return d_owner.count(name) != 0;
+  }
   /**
    * The blocks whose symbol is in syms or that said `eoc-keep`, together with
    * every block those depend on, in the order the file gives them. A block
@@ -247,8 +276,6 @@ class DefsFile
    * $eoc_transform_ whatever order the head declares them in.
    */
   const DefsAggregate* aggregateOf(const std::string& name) const;
-  /** Whether name is the name of an aggregate itself, e.g. $eo_to_smt. */
-  bool isAggregate(const std::string& name) const;
   /** The same, for a program written over values. */
   const DefsHelper* helperOf(const std::string& name) const;
   /**
@@ -269,13 +296,31 @@ class DefsFile
   std::vector<DefsEmbedDatatype> d_embedDatatypes;
   /** The same, for the programs written over values. */
   std::vector<DefsHelper> d_helpers;
+  /** See getExcludedFeatures. */
+  std::set<std::string> d_excludedFeatures;
   /** The block that defines each name. */
   std::map<std::string, size_t> d_owner;
 };
 
+/** Every dollar-prefixed name that text uses, outside its comments. */
+std::set<std::string> namesIn(const std::string& text);
+
+/**
+ * The cases that blocks give the program called name, each on a line of its
+ * own and indented as a case is, see DefsBlock::d_cases.
+ */
+std::string casesFor(const std::string& name,
+                     const std::vector<const DefsBlock*>& blocks);
+
+/** The program prog with the cases that blocks give it before its own. */
+std::string addCases(const std::string& prog,
+                     const std::vector<const DefsBlock*>& blocks);
+
 /**
  * Order blocks by the input declaration order. Before each declared block,
  * recursively place any dependency block whose symbol is not itself declared.
+ * What a case given to a program of a block calls is placed before it as well,
+ * whether or not the symbol of its block is declared.
  */
 std::vector<const DefsBlock*> orderByDeclarations(
     const std::vector<const DefsBlock*>& blocks,

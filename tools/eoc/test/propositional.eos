@@ -1,0 +1,10 @@
+; The semantics of propositional.eo. A proof of it declares no datatype, so what
+; checks one is left out. No theory is named here: what a calculus does not use
+; is not in what is written for it.
+(define-feature datatypes :exclude)
+
+(section "Booleans")
+
+(define-symbol Bool () :type Bool)
+(define-symbol not (x))
+(define-symbol or (x y))

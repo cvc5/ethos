@@ -9,7 +9,10 @@
 
 #include "utils.h"
 
+#include <algorithm>
 #include <sstream>
+#include <utility>
+#include <vector>
 
 #include "base/check.h"
 
@@ -111,6 +114,87 @@ std::string dropResourceNotes(const std::string& text)
     line = end + 1;
   }
   return out;
+}
+
+std::string selectFeatures(const std::string& text,
+                           const std::set<std::string>& excluded,
+                           const std::string& name)
+{
+  std::string out;
+  out.reserve(text.size());
+  // the open regions, each with whether what stands in it is kept
+  std::vector<std::pair<std::string, bool>> open;
+  size_t line = 0;
+  while (line < text.size())
+  {
+    size_t end = text.find('\n', line);
+    size_t next = end == std::string::npos ? text.size() : end + 1;
+    const std::string content = text.substr(line, next - line);
+    line = next;
+    std::istringstream words(content);
+    std::string comment, mark, feature, trailing;
+    const bool isMark =
+        (words >> comment >> mark)
+        && (comment == ";" || comment == "--" || comment == "//")
+        && (mark == "$begin" || mark == "$else" || mark == "$end");
+    if (!isMark)
+    {
+      if (std::all_of(
+              open.begin(),
+              open.end(),
+              [](const std::pair<std::string, bool>& r) { return r.second; }))
+      {
+        out.append(content);
+      }
+      continue;
+    }
+    if (!(words >> feature) || (words >> trailing))
+    {
+      EO_FATAL() << name << ": a region is written `" << comment << " " << mark
+                 << " <feature>`";
+    }
+    if (mark == "$begin")
+    {
+      open.emplace_back(feature, excluded.count(feature) == 0);
+      continue;
+    }
+    if (open.empty() || open.back().first != feature)
+    {
+      EO_FATAL() << name << ": `" << mark << " " << feature
+                 << "` stands in no region of " << feature;
+    }
+    if (mark == "$else")
+    {
+      open.back().second = excluded.count(feature) != 0;
+      continue;
+    }
+    open.pop_back();
+  }
+  if (!open.empty())
+  {
+    EO_FATAL() << name << ": `$begin " << open.back().first
+               << "` is never closed";
+  }
+  return out;
+}
+
+std::set<std::string> definedNames(const std::string& text)
+{
+  std::set<std::string> ret;
+  std::istringstream lines(text);
+  std::string line;
+  while (std::getline(lines, line))
+  {
+    std::istringstream words(line);
+    std::string form, name;
+    if ((words >> form >> name)
+        && (form == "(program" || form == "(define" || form == "(declare-const"
+            || form == "(declare-parameterized-const"))
+    {
+      ret.insert(name);
+    }
+  }
+  return ret;
 }
 
 std::string rtrimLines(const std::string& text)

@@ -491,8 +491,9 @@ Command parseCommand(const std::string& s_expr_text)
       && root.d_children[1].d_isString)
   {
     const std::string msg = unescapeString(root.d_children[1]);
-    cmd.d_isTrimDirective =
-        hasPrefix(msg, "trim-defs ") || hasPrefix(msg, "trim-defs-cmd ");
+    cmd.d_isTrimDirective = hasPrefix(msg, "trim-defs ")
+                            || hasPrefix(msg, "trim-defs-if ")
+                            || hasPrefix(msg, "trim-defs-cmd ");
     if (!hasPrefix(msg, "trim-defs-cmd "))
     {
       // Echo payloads are a metadata side channel rather than opaque text: the
@@ -649,6 +650,11 @@ bool TrimDefs::echo(const std::string& msg)
     d_defTargets.push_back(msg.substr(10));
     return false;
   }
+  if (msg.compare(0, 13, "trim-defs-if ") == 0)
+  {
+    d_optionalTargets.push_back(msg.substr(13));
+    return false;
+  }
   if (msg.compare(0, 14, "trim-defs-cmd ") == 0)
   {
     std::string msgr = msg.substr(14);
@@ -670,6 +676,13 @@ void TrimDefs::finalize()
   }
   resolveDependencies();
 
+  for (const std::string& dt : d_optionalTargets)
+  {
+    if (d_symToId.count(normalizeSymbol(stripQuotedSymbol(dt))) != 0)
+    {
+      d_defTargets.push_back(dt);
+    }
+  }
   std::vector<size_t> toVisit;
   for (const std::string& dt : d_defTargets)
   {

@@ -87,11 +87,11 @@
 (define-macro smt.not_value ()      $vsm_NotValue)
 (define-macro smt.true ()           $vsm_true)
 (define-macro smt.false ()          $vsm_false)
-(define-macro smt.r_zero ()         $vsm_r_zero)
-(define-macro smt.string_empty ()   $vsm_string_empty)
-(define-macro smt.binary_empty ()   $vsm_binary_empty)
-(define-macro smt.bit_true ()       $vsm_binary_bit_true)
-(define-macro smt.bit_false ()      $vsm_binary_bit_false)
+(define-macro smt.r_zero ()         ($vsm_Real "r_zero"))
+(define-macro smt.string_empty ()   ($vsm_Seq ($ssm_empty Char)))
+(define-macro smt.binary_empty ()   ($vsm_Binary 0 0))
+(define-macro smt.bit_true ()       ($vsm_Binary 1 1))
+(define-macro smt.bit_false ()      ($vsm_Binary 1 0))
 
 (define-macro smt.map_empty_set (T) ($msm_default T smt.false))
 
@@ -137,6 +137,12 @@
 ;   :inhabited whether it has a value at all, read off the type alone -- it
 ;             has, if it says nothing
 ;
+; A program below may answer for one type apart from the rest, as equality does
+; for regular languages. The type gives it that case, as :case (binder...)
+; <application> <return>, and the program tries it before its own. What a
+; program names is there wherever the program is, so a calculus with equality and
+; no regular languages is one whose equality says nothing of them.
+;
 ; They stand here rather than in the section of their theory because everything
 ; below is written over them, and because the datatypes, the functions and the
 ; types the embedding keeps for itself are the rest of the same four programs,
@@ -156,7 +162,14 @@
 ; it is well-founded nowhere; the empty language is what stands for its value.
 (define-sort RegLan ()
   :wf "false"
-  :default (smt.re "re.none"))
+  :default (smt.re "re.none")
+  ; It is the type of a term all the same.
+  :case () ($smtx_type_wf RegLan) "true"
+  ; Two of them are equal when they accept the same language, which is what the
+  ; native decides.
+  :case ((r1 SmtRegLan) (r2 SmtRegLan))
+    ($smtx_model_eval_= (smt.re r1) (smt.re r2))
+    (smt.bool ("re_ext_eq" r1 r2)))
 
 ; A bit-vector is built over its width rather than over a type. It has one
 ; value when that width is zero, and finitely many at any width.
@@ -331,6 +344,12 @@
   :bounded ("not" u)
   :default (smt.char ("n_to_char" "n_zero")))
 
+; Two types under a second name. An array is the map its values are, and a
+; string is a sequence of characters.
+(define-sort Array (I E) :alias (Map I E))
+
+(define-sort String () :alias (Seq Char))
+
 ; The types the embedding keeps for the terms it builds itself. They are sorts
 ; like any other -- the constructor and its macro are written the same way, and
 ; what is asked of a sort is asked of these -- and they stand here rather than
@@ -362,13 +381,24 @@
 ; have infinitely many values and is not well founded.
 (define-sort FunType (Ti Te)
   :wf "false"
-  :default ($vsm_Fun ("default_fun_id") Ti Te))
+  :default ($vsm_Fun ("default_fun_id") Ti Te)
+  ; A term may be of it where what it takes and what it gives both are types of
+  ; a term.
+  :case ((T SmtType) (U SmtType))
+    ($smtx_type_wf (FunType T U))
+    ("and" ($smtx_type_wf_component T) ($smtx_type_wf U))
+  :case ((T SmtType) (U SmtType) (V SmtType))
+    ($smtx_typeof_apply (FunType T U) V)
+    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
 
 ; The type of a partially applied datatype constructor, which is not a first
 ; class type.
 (define-sort DtcAppType (Ti Te)
   :wf "false"
-  :inhabited "false")
+  :inhabited "false"
+  :case ((T SmtType) (U SmtType) (V SmtType))
+    ($smtx_typeof_apply (DtcAppType T U) V)
+    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
 
 ;-----------------------------------------------------------------------------
 (section "The datatypes a value is built over")
@@ -469,16 +499,13 @@
   )
 )
 
-(program $smtx_typeof_apply ((T SmtType) (U SmtType) (V SmtType))
+; What applying a term of one type to one of another is of. A type that may be
+; applied says so itself, see FunType and DtcAppType above.
+(program $smtx_typeof_apply ((T SmtType) (U SmtType))
   :keep
   :signature (SmtType SmtType) SmtType
   (
-  ; only allowed to apply funs and datatype constructors
-  (($smtx_typeof_apply (FunType T U) V)
-    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
-  (($smtx_typeof_apply (DtcAppType T U) V)
-    ($smtx_typeof_guard T ("ite" ("Teq" T V) U none)))
-  (($smtx_typeof_apply T U)               none)
+  (($smtx_typeof_apply T U) none)
   )
 )
 
@@ -490,16 +517,12 @@
   )
 )
 
-; Whether a type is well founded where it stands at the top of a term: a
-; regular language is allowed there and nowhere else, and a function type is
-; when what it takes and what it gives both are.
-(program $smtx_type_wf ((T SmtType) (U SmtType))
+; Whether a type is well founded where it stands at the top of a term. A type
+; that is there and nowhere else says so itself, see RegLan and FunType above.
+(program $smtx_type_wf ((T SmtType))
   :keep
   :signature (SmtType) <bool>
   (
-  (($smtx_type_wf RegLan) "true")
-  (($smtx_type_wf (FunType T U))
-    ("and" ($smtx_type_wf_component T) ($smtx_type_wf U)))
   (($smtx_type_wf T) ($smtx_type_wf_component T))
   )
 )
@@ -529,7 +552,6 @@
 )
 
 (program $smtx_apply_head_value ((f SmtValue) (a SmtValue))
-  :keep
   :signature (SmtValue) SmtValue
   (
   (($smtx_apply_head_value ($vsm_Apply f a)) ($smtx_apply_head_value f))
@@ -539,7 +561,6 @@
 
 (program $smtx_apply_arg_nth_value
   ((f SmtValue) (a SmtValue) (n <nat>) (npos <nat>))
-  :keep
   :signature (SmtValue <nat> <nat>) SmtValue
   (
   (($smtx_apply_arg_nth_value ($vsm_Apply f a) n ("n_succ" npos))
@@ -551,7 +572,6 @@
 
 (program $smtx_ret_typeof_sel_rec
   ((T SmtType) (n <nat>) (m <nat>) (c SmtDatatypeCons) (d SmtDatatype))
-  :keep
   :signature (SmtDatatype <nat> <nat>) SmtType
   (
   (($smtx_ret_typeof_sel_rec ($dt_sum ($dtc_cons T c) d) "n_zero" "n_zero") T)
@@ -565,7 +585,6 @@
 
 (program $smtx_ret_typeof_sel
   ((s <string>) (n <nat>) (m <nat>) (dd SmtDatatypeDecl))
-  :keep
   :signature (<string> SmtDatatypeDecl <nat> <nat>) SmtType
   (
   (($smtx_ret_typeof_sel s dd n m) ($smtx_ret_typeof_sel_rec ($smtx_dd_resolve s dd) n m))
@@ -574,7 +593,6 @@
 
 (program $smtx_dtc_resolve
   ((s <string>) (T SmtType) (c SmtDatatypeCons) (dd SmtDatatypeDecl))
-  :keep
   :signature (SmtDatatypeCons SmtDatatypeDecl) SmtDatatypeCons
   (
   (($smtx_dtc_resolve ($dtc_cons (TypeRef s) c) dd)
@@ -587,7 +605,6 @@
 
 (program $smtx_dt_resolve
   ((d SmtDatatype) (c SmtDatatypeCons) (dd SmtDatatypeDecl))
-  :keep
   :signature (SmtDatatype SmtDatatypeDecl) SmtDatatype
   (
   (($smtx_dt_resolve ($dt_sum c d) dd)
@@ -599,7 +616,6 @@
 (program $smtx_dd_lookup
   ((s <string>) (s2 <string>) (d SmtDatatype) (c SmtDatatypeCons)
    (dd SmtDatatypeDecl))
-  :keep
   :signature (<string> SmtDatatypeDecl) SmtDatatype
   (
   (($smtx_dd_lookup s ($dd_cons s2 d dd))
@@ -611,7 +627,6 @@
 (program $smtx_dd_has_dt
   ((s <string>) (s2 <string>) (d SmtDatatype) (c SmtDatatypeCons)
    (dd SmtDatatypeDecl))
-  :keep
   :signature (<string> SmtDatatypeDecl) <bool>
   (
   (($smtx_dd_has_dt s ($dd_cons s2 d dd))
@@ -622,7 +637,6 @@
 
 (program $smtx_dt_cons_wf_rec
   ((c SmtDatatypeCons) (T SmtType) (s <string>) (dd SmtDatatypeDecl))
-  :keep
   :signature (SmtDatatypeDecl SmtDatatypeCons) <bool>
   (
   (($smtx_dt_cons_wf_rec dd ($dtc_cons (TypeRef s) c))
@@ -636,7 +650,6 @@
 
 (program $smtx_dt_wf_rec
   ((dd SmtDatatypeDecl) (dF SmtDatatype) (cF SmtDatatypeCons))
-  :keep
   :signature (SmtDatatypeDecl SmtDatatype) <bool>
   (
   (($smtx_dt_wf_rec dd ($dt_sum cF dF))
@@ -647,7 +660,6 @@
 
 (program $smtx_decl_wf_rec
   ((s <string>) (dd SmtDatatypeDecl) (d SmtDatatype) (ddF SmtDatatypeDecl))
-  :keep
   :signature (SmtDatatypeDecl SmtDatatypeDecl) <bool>
   (
   (($smtx_decl_wf_rec dd ($dd_cons s d ddF))
@@ -666,7 +678,6 @@
 
 (program $smtx_dt_cons_inhabited
   ((s <string>) (T SmtType) (c SmtDatatypeCons) (ddF SmtDatatypeDecl))
-  :keep
   :signature (SmtDatatypeCons SmtDatatypeDecl) <bool>
   (
   (($smtx_dt_cons_inhabited ($dtc_cons (TypeRef s) c) ddF)
@@ -680,7 +691,6 @@
 
 (program $smtx_dt_inhabited
   ((c SmtDatatypeCons) (d SmtDatatype) (ddF SmtDatatypeDecl))
-  :keep
   :signature (SmtDatatype SmtDatatypeDecl) <bool>
   (
   (($smtx_dt_inhabited ($dt_sum c d) ddF)
@@ -692,7 +702,6 @@
 
 (program $smtx_decl_inhabited
   ((s <string>) (sF <string>) (dF SmtDatatype) (ddF SmtDatatypeDecl))
-  :keep
   :signature (<string> SmtDatatypeDecl) <bool>
   (
   (($smtx_decl_inhabited s ($dd_cons sF dF ddF))
@@ -705,7 +714,6 @@
 )
 
 (program $smtx_dtc_num_sels ((U SmtType) (c SmtDatatypeCons))
-  :keep
   :signature (SmtDatatypeCons) <nat>
   (
   (($smtx_dtc_num_sels ($dtc_cons U c)) ("n_succ" ($smtx_dtc_num_sels c)))
@@ -714,7 +722,6 @@
 )
 
 (program $smtx_dt_num_sels ((c SmtDatatypeCons) (d SmtDatatype) (n <nat>))
-  :keep
   :signature (SmtDatatype <nat>) <nat>
   (
   (($smtx_dt_num_sels ($dt_sum c d) "n_zero") ($smtx_dtc_num_sels c))
@@ -726,7 +733,6 @@
 
 (program $smtx_typeof_dt_cons_rec
   ((T SmtType) (U SmtType) (d SmtDatatype) (c SmtDatatypeCons) (n <nat>))
-  :keep
   :signature (SmtType SmtDatatype <nat>) SmtType
   (
   (($smtx_typeof_dt_cons_rec T ($dt_sum $dtc_unit d) "n_zero") T)
@@ -740,7 +746,6 @@
 
 (program $smtx_field_type_bounded
   ((uc SmtUSortDom) (u <bool>) (s <string>) (T SmtType) (ddB SmtDatatypeDecl))
-  :keep
   :signature (SmtUSortDom <bool> SmtType SmtDatatypeDecl) <bool>
   (
   (($smtx_field_type_bounded uc u (TypeRef s) ddB) ($smtx_dd_has_dt s ddB))
@@ -751,7 +756,6 @@
 
 (program $smtx_field_type_default
   ((s <string>) (T SmtType) (dd SmtDatatypeDecl) (ddF SmtDatatypeDecl))
-  :keep
   :signature (SmtDatatypeDecl SmtType SmtDatatypeDecl) SmtValue
   (
   (($smtx_field_type_default dd (TypeRef s) ddF) ($smtx_datatype_decl_default s dd ddF))
@@ -765,7 +769,6 @@ decreasing_by
 
 (program $smtx_datatype_cons_bounded
   ((uc SmtUSortDom) (u <bool>) (T SmtType) (c SmtDatatypeCons) (ddB SmtDatatypeDecl))
-  :keep
   :signature (SmtUSortDom <bool> SmtDatatypeCons SmtDatatypeDecl) <bool>
   (
   (($smtx_datatype_cons_bounded uc u $dtc_unit ddB) "true")
@@ -778,7 +781,6 @@ decreasing_by
 
 (program $smtx_datatype_bounded
   ((uc SmtUSortDom) (u <bool>) (c SmtDatatypeCons) (dF SmtDatatype) (ddB SmtDatatypeDecl))
-  :keep
   :signature (SmtUSortDom <bool> SmtDatatype SmtDatatypeDecl) <bool>
   (
   (($smtx_datatype_bounded uc u ($dt_sum c $dt_null) ddB) ($smtx_datatype_cons_bounded uc u c ddB))
@@ -793,7 +795,6 @@ decreasing_by
 (program $smtx_datatype_decl_bounded_step
   ((uc SmtUSortDom) (u <bool>) (sF <string>) (dF SmtDatatype)
    (ddR SmtDatatypeDecl) (ddB SmtDatatypeDecl))
-  :keep
   :signature (SmtUSortDom <bool> SmtDatatypeDecl SmtDatatypeDecl) SmtDatatypeDecl
   (
   (($smtx_datatype_decl_bounded_step uc u ($dd_cons sF dF ddR) ddB)
@@ -810,7 +811,6 @@ decreasing_by
 (program $smtx_datatype_decl_bounded
   ((uc SmtUSortDom) (u <bool>) (sC <string>) (dC SmtDatatype) (ddC SmtDatatypeDecl)
    (dd SmtDatatypeDecl) (ddB SmtDatatypeDecl))
-  :keep
   :signature (SmtUSortDom <bool> SmtDatatypeDecl SmtDatatypeDecl SmtDatatypeDecl) SmtDatatypeDecl
   (
   (($smtx_datatype_decl_bounded uc u ($dd_cons sC dC ddC) dd ddB)
@@ -822,7 +822,6 @@ decreasing_by
 
 (program $smtx_datatype_cons_default
   ((v SmtValue) (T SmtType) (c SmtDatatypeCons) (dd SmtDatatypeDecl) (ddF SmtDatatypeDecl))
-  :keep
   :signature (SmtValue SmtDatatypeDecl SmtDatatypeCons SmtDatatypeDecl) SmtValue
   (
   (($smtx_datatype_cons_default v dd $dtc_unit ddF) v)
@@ -837,7 +836,6 @@ decreasing_by
 (program $smtx_datatype_default
   ((s <string>) (dd SmtDatatypeDecl) (ddF SmtDatatypeDecl) (dF SmtDatatype)
    (cF SmtDatatypeCons) (n <nat>))
-  :keep
   :signature (<string> SmtDatatypeDecl <nat> SmtDatatype SmtDatatypeDecl) SmtValue
   (
   (($smtx_datatype_default s dd n ($dt_sum cF dF) ddF)
@@ -853,7 +851,6 @@ decreasing_by
 (program $smtx_datatype_decl_default
   ((s <string>) (sF <string>) (sU <string>)
    (dd SmtDatatypeDecl) (ddF SmtDatatypeDecl) (dF SmtDatatype))
-  :keep
   :signature (<string> SmtDatatypeDecl SmtDatatypeDecl) SmtValue
   (
   (($smtx_datatype_decl_default s dd ($dd_cons sF dF ddF))
@@ -1114,12 +1111,10 @@ decreasing_by
 ; Equality insists on valueness and then reduces to an equality over the values
 ; of the embedding, so it holds for every type, including the functions and the
 ; uninterpreted sorts whose values no term denotes. Regular expressions are the
-; exception: two of them are equal when they accept the same language, which is
-; what the native decides.
+; exception, which the type RegLan says.
 (define-symbol = (x y)
   :keep
   :typeof ($smtx_typeof_= x y)
-  :eval ((smt.re r1) (smt.re r2)) (smt.bool ("re_ext_eq" r1 r2))
   :eval (v1 v2) (smt.bool ("veq" v1 v2)))
 
 (define-symbol not (x)

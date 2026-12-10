@@ -90,7 +90,6 @@ EMBED_DEPS = "$eot_Bool $eot_Type $eot_fun_type $eot_apply $eo_mk_apply"
 DESUGAR_VC_DEPS = (
     f"{EMBED_DEPS} "
     "$smtx_typeof_value $smtx_model_update $smtx_model_eval_apply "
-    "$smtx_map_lookup "
     # What a verification condition asks of the model is said by the SMT-LIB
     # template rather than by the EO layer, see plugins/smt_meta/smt_meta.smt2.
     # The two it says it of have to survive whether or not the rule at hand
@@ -102,7 +101,7 @@ DESUGAR_VC_DEPS = (
 
 # The symbols of the *input* the Lean backend reaches for by name, which a run
 # over one rule therefore also trims to, see run_lean: saying it twice is what
-# would let the two drift.
+# would let the two drift. A calculus need not declare either.
 LEAN_INPUT_DEPS = ("and", "=>")
 
 # What the Lean backend asks of the model beside the type language above.
@@ -118,15 +117,27 @@ LEAN_ALL_DEPS = (
     # trims nothing away for the second to be kept from.
     f"{LEAN_INPUT_DEPS[0]} $eot_UConst $eot_USort "
     "$smtx_typeof $smtx_typeof_value $smtx_value_canonical "
-    "$smtx_map_lookup $emb_UOp"
+    "$smtx_type_default $emb_UOp"
 )
 
 LEAN_SINGLE_DEPS = (
     f"{LEAN_DEPS} "
     f"{' '.join(LEAN_INPUT_DEPS)} $eot_UConst $eot_USort "
     "$smtx_model_eval_apply $smtx_typeof $smtx_typeof_value "
-    "$smtx_value_canonical $smtx_map_lookup $emb_UOp"
+    "$smtx_value_canonical $smtx_type_default $emb_UOp"
 )
+
+
+def read_defs_head(path: Path) -> list[list[str]]:
+    """What the head of a signature written in the deep embedding says, one
+    line to a thing, each as the words it is written with; see DEFS_HEAD."""
+    said: list[list[str]] = []
+    for line in path.read_text().splitlines():
+        if line.startswith(DEFS_BLOCK):
+            break
+        if line.startswith(DEFS_HEAD):
+            said.append(line[2:].split())
+    return said
 
 
 def resolve_path_arg(path_arg: str, *, cwd: Path) -> Path:
@@ -431,6 +442,11 @@ class Pipeline:
         self.rust_no_cache: list[str] = []
         # And those it is to cache although it would not (--rust-cache).
         self.rust_cache: list[str] = []
+        # The features of the embedding the run goes without, which the
+        # semantics say and every stage is told, since each has a template
+        # that writes something for them; see
+        # tools/eoc/compiler/sem_features.py.
+        self.without: list[str] = []
         self.stage_out_dir = self.final_out_dir
         self.plugin_out_dir = self.build_dir / "out" / "plugins"
 
@@ -473,7 +489,8 @@ class Pipeline:
     def ethos(self, args: Iterable[str], *, quiet: bool = False) -> None:
         mcp = ([f"--max-code-point={self.max_code_point}"]
                if self.max_code_point is not None else [])
-        self.run([str(self.binary), *mcp, *args], quiet=quiet)
+        without = [f"--without={f}" for f in self.without]
+        self.run([str(self.binary), *mcp, *without, *args], quiet=quiet)
 
     def ensure_cvc5(self) -> Path:
         if self.cvc5 is None:
@@ -557,13 +574,18 @@ class Pipeline:
     def stage_name(self, input_name: str) -> str:
         return input_base_name(Path(input_name)).lower()
 
-    def trim_defs(self, input_name: str, targets: list[str], output_file: Path) -> Path:
+    def trim_defs(self, input_name: str, targets: list[str], output_file: Path,
+                  optional: tuple[str, ...] = ()) -> Path:
+        """Trim the input to the targets, and to those of `optional` that it
+        defines."""
         temp_trim = self.stage_out_dir / "temp_trim.eo"
         temp_trim.parent.mkdir(parents=True, exist_ok=True)
         pieces = [f'(include "{self.relative_input_from_out(input_name)}")\n']
         pieces.extend(self.defs_depends())
         for target in targets:
             pieces.append(f'(echo "trim-defs {target}")\n')
+        for target in optional:
+            pieces.append(f'(echo "trim-defs-if {target}")\n')
         temp_trim.write_text("".join(pieces))
         try:
             self.ethos(["--plugin.trim-defs", self.binary_path_arg(temp_trim)], quiet=True)
@@ -588,13 +610,7 @@ class Pipeline:
         if self.defs_file is None:
             return []
         if self._head is None:
-            said: list[list[str]] = []
-            for line in self.defs_file.read_text().splitlines():
-                if line.startswith(DEFS_BLOCK):
-                    break
-                if line.startswith(DEFS_HEAD):
-                    said.append(line[2:].split())
-            self._head = said
+            self._head = read_defs_head(self.defs_file)
         return self._head
 
     def defs_excludes(self) -> list[tuple[str, str]]:
@@ -607,10 +623,11 @@ class Pipeline:
         collected here and given to it.
 
         Each is returned as the kind it excludes, one of rule, method or
-        symbol, and the name of what it excludes.
+        symbol, and the name of what it excludes. A feature of the embedding
+        is no entity of the input and every stage is told of one, see without.
         """
         return [(w[1], w[2]) for w in self.defs_head()
-                if w[0] == "$eoc-exclude"]
+                if w[0] == "$eoc-exclude" and w[1] != "feature"]
 
     def defs_rule_args(self) -> list[tuple[str, list[str]]]:
         """What each proof rule of the input asks of its arguments, as the
@@ -646,6 +663,15 @@ class Pipeline:
         """
         return ['(echo "trim-defs-cmd (depends %s)")\n' % " ".join(w[1:])
                 for w in self.defs_head() if w[0] == "$eoc-depends"]
+
+    def lean_deps(self, deps: str) -> str:
+        """What a trimmed signature keeps for the Lean and the Rust: `deps`, and
+        the programs the natives name in their own text, e.g. the lookup in a
+        map. The head of the definitions says those, and one that a calculus
+        does not have is nothing to keep."""
+        named = {n for w in self.defs_head() if w[0] == "$eoc-native-calls"
+                 for n in w[1:]}
+        return " ".join([deps, *sorted(named.difference(deps.split()))])
 
     def desugar(
         self,
@@ -919,7 +945,7 @@ class Pipeline:
                 input_name,
                 init_desugar,
                 use_vc_plugin=False,
-                deps=LEAN_ALL_DEPS,
+                deps=self.lean_deps(LEAN_ALL_DEPS),
                 plugin_label="lean-meta",
             )
             report.stage(2, 4, "model-smt", final_defs)
@@ -939,14 +965,14 @@ class Pipeline:
         vcm_defs = self.stage_out_dir / f"lean-{stem}-defs.eo"
         final_defs = self.stage_out_dir / f"lean-{stem}-final.eo"
         report.stage(1, 6, "trim-defs", init_trim)
-        self.trim_defs(input_name, list(targets) + list(LEAN_INPUT_DEPS),
-                       init_trim)
+        self.trim_defs(input_name, targets, init_trim,
+                       optional=LEAN_INPUT_DEPS)
         report.stage(2, 6, "desugar", init_desugar)
         self.desugar(
             self.binary_path_arg(init_trim),
             init_desugar,
             use_vc_plugin=False,
-            deps=LEAN_SINGLE_DEPS,
+            deps=self.lean_deps(LEAN_SINGLE_DEPS),
             plugin_label="lean-meta",
         )
         report.stage(3, 6, "model-smt", vcm_defs)
@@ -983,7 +1009,7 @@ class Pipeline:
         stem = self.stage_name(input_name)
         structural = self.stage_out_dir / f"rust-{stem}-desugar.eo"
         self.desugar(input_name, structural, use_vc_plugin=False,
-                     deps=LEAN_ALL_DEPS, plugin_label="rust-meta")
+                     deps=self.lean_deps(LEAN_ALL_DEPS), plugin_label="rust-meta")
         final_defs = structural
         if self.defs_file is not None:
             final_defs = self.stage_out_dir / f"rust-{stem}-final.eo"
@@ -1143,12 +1169,22 @@ def compile_signatures(
     name, is check_semantics'; see there. This runs after the build, since the
     build generates the shipped sets, so what it says about the arguments has
     been said already.
+
+    What the sets leave out of the embedding is left out of everything the run
+    compiles, so a file that is already a signature has to have been compiled
+    without the same: what its head says is said to the compiler as well, see
+    sem_compile.use_features.
     """
     import sem_compile
 
     chosen, named = check_semantics(semantics, smt_semantics)
+    without = [w[2] for given, mine in zip((semantics, smt_semantics), named)
+               if given is not None and mine is None
+               for w in read_defs_head(given)
+               if w[:2] == ["$eoc-exclude", "feature"]]
     written = sem_compile.compile_to_files(
-        [(path, is_target) for is_target, path in chosen.items()])
+        [(path, is_target) for is_target, path in chosen.items()],
+        without=without)
 
     def compiled(mine):
         return next(v for k, v in written.items()
@@ -1460,6 +1496,8 @@ def main(argv: list[str]) -> int:
         (pipeline.defs_file, pipeline.smt_defs_file, lean_config_file,
          pipeline.desugar_defs) = compile_signatures(semantics, smt_semantics)
         pipeline.lean_config = lean_config or lean_config_file
+        import sem_features
+        pipeline.without = sem_features.excluded()
 
         if args.command == "vc":
             pipeline.run_vc(

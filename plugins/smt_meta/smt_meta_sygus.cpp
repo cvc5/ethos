@@ -443,8 +443,33 @@ void SmtMetaSygus::printGrammar(const std::string& name,
   SygusGrammar* sggt = getGrammarFor(gt);
   std::stringstream body;
   body << "  (G_Start eo.Term (" << sggt->d_gname << "))" << std::endl;
+  // Only the non-terminals that the start symbol reaches are written. The sort
+  // of another may be one the input does not have, e.g. Rat is declared only
+  // where the input has rationals.
+  std::set<std::string> reached{sggt->d_gname};
+  std::vector<std::string> todo{sggt->d_gname};
+  while (!todo.empty())
+  {
+    const std::string rules = d_grammar[todo.back()].d_rules.str();
+    todo.pop_back();
+    for (size_t i = rules.find_first_not_of("() "); i != std::string::npos;)
+    {
+      size_t j = rules.find_first_of("() ", i);
+      const std::string word = rules.substr(i, j - i);
+      if (d_grammar.find(word) != d_grammar.end()
+          && reached.insert(word).second)
+      {
+        todo.push_back(word);
+      }
+      i = rules.find_first_not_of("() ", j);
+    }
+  }
   for (const std::string& gn : d_glist)
   {
+    if (reached.count(gn) == 0)
+    {
+      continue;
+    }
     SygusGrammar& g = d_grammar[gn];
     os << " (" << g.d_gname << " " << g.d_typeName << ")";
     body << "  (" << g.d_gname << " " << g.d_typeName << " (";

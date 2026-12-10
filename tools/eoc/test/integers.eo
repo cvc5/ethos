@@ -1,0 +1,11 @@
+; A calculus that has the integers and their literals and no symbol over them.
+; Compiled under integers.eos, which leaves out no feature. No other theory is
+; in what is written for it, see REACHED in regress.py.
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-parameterized-const = ((A Type :implicit)) (-> A A Bool))
+
+(declare-rule int_refl ((x Int))
+  :args (x)
+  :conclusion (= x x)
+)
