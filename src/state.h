@@ -263,6 +263,12 @@ class State
    */
   Expr mkList(const std::vector<Expr>& args);
   /**
+   * Make the list of args for op, an n-ary operator with a nil terminator.
+   * In contrast to the application (op args), a list of length one is not
+   * collapsed if op is marked e.g. :right-assoc-non-singleton-nil.
+   */
+  Expr mkList(const Expr& op, const std::vector<Expr>& args);
+  /**
    * Make disambiguated type. This constructs the type of a symbol which we
    * expect to be written as (as <symbol> <type>), which is parsed as an
    * opaque application of that symbol to that type as its first argument. This
@@ -291,11 +297,6 @@ class State
    * term impacts how the symbol v is parsed on interpreted.
    */
   Expr getAttributeTerm(const ExprValue* v) const;
-  /**
-   * Is e one of the terms that an overloaded name may refer to? This includes
-   * the first one that was declared with that name.
-   */
-  bool isOverloaded(const Expr& e) const;
   /** make binder list */
   Expr mkBinderList(const ExprValue* ev, const std::vector<Expr>& vs);
   /** */
@@ -406,12 +407,15 @@ class State
    * @param vchildren The children, including the head term.
    * @param consTerm The computed constructor term correspond to the
    * application.
+   * @param isList If true, we construct a list, i.e. we do not collapse it if
+   * it has length one.
    * @return The application of vchildren based on ai, or the null term if
    * the default construction should be used to construct the application.
    */
   Expr mkApplyAttr(AppInfo* ai,
                    const std::vector<ExprValue*>& vchildren,
-                   const Expr& consTerm);
+                   const Expr& consTerm,
+                   bool isList = false);
   /** Make (<APPLY> children), curried. */
   ExprValue* mkApplyInternal(const std::vector<ExprValue*>& children);
   /**

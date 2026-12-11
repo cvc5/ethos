@@ -1,0 +1,19 @@
+; The operator of a premise list may be overloaded, where here we give the
+; overload that was declared first.
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const and (-> Bool Bool Bool) :right-assoc-non-singleton-nil true)
+(declare-const and (-> Int Int Int) :right-assoc-non-singleton-nil 0)
+
+(declare-rule and-intro ((F Bool))
+  :premise-list F (eo::as and (-> Bool Bool Bool))
+  :conclusion F
+)
+
+(declare-const a Bool)
+(declare-const b Bool)
+(assume @p0 a)
+(assume @p1 b)
+(step @s0 true :rule and-intro :premises ())
+(step @s1 (_ (eo::as and (-> Bool Bool Bool)) a true) :rule and-intro :premises (@p0))
+(step @s2 (and a b) :rule and-intro :premises (@p0 @p1))

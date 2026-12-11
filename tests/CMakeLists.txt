@@ -199,6 +199,10 @@ set(ethos_test_file_list
     premise-list-non-singleton-left.eo
     premise-list-param-op.eo
     premise-list-overload-after.eo
+    premise-list-overload-as.eo
+    binder-non-singleton.eo
+    arg-list-non-singleton.eo
+    overload-reuse-step-name.eo
     code-point-oob.eo
     max-code-point-default.eo
     homogeneous-list-ops.eo
@@ -324,9 +328,7 @@ ethos_fail_test(premise-list-non-singleton-fail.eo
 ethos_fail_test(premise-list-no-nil-fail.eo
                 "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(premise-list-overload-fail.eo
-                "Expected an operator that is not overloaded for")
-ethos_fail_test(premise-list-overload-as-fail.eo
-                "Expected an operator that is not overloaded for")
+                "Type checking failed")
 ethos_fail_test(premise-list-non-ground-nil-fail.eo
                 "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(concat-width-limit-fail.eo

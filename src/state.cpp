@@ -8,7 +8,6 @@
  ******************************************************************************/
 #include "state.h"
 
-#include <algorithm>
 #include <cctype>
 #include <iostream>
 
@@ -548,6 +547,7 @@ void State::markDeleted(ExprValue* e)
       }
       break;
     }
+    d_appData.erase(e);
     std::map<const ExprValue*, size_t>::const_iterator ith = d_hashMap.find(e);
     if (ith != d_hashMap.end())
     {
@@ -1097,14 +1097,26 @@ Expr State::mkParameterized(const ExprValue* hd, const std::vector<Expr>& params
 
 Expr State::mkList(const std::vector<Expr>& args)
 {
-  if (args.empty())
+  return mkList(d_listCons, args);
+}
+
+Expr State::mkList(const Expr& op, const std::vector<Expr>& args)
+{
+  std::vector<Expr> children{op};
+  children.insert(children.end(), args.begin(), args.end());
+  AppInfo* ai = getAppInfo(op.getValue());
+  if (ai == nullptr || !isListNilAttr(ai->d_attrCons))
   {
-    return d_listNil;
+    // not a list operator, construct the ordinary application
+    return mkExpr(Kind::APPLY, children);
   }
-  std::vector<Expr> largs;
-  largs.push_back(d_listCons);
-  largs.insert(largs.end(), args.begin(), args.end());
-  return mkExpr(Kind::APPLY, largs);
+  std::vector<ExprValue*> vchildren;
+  for (const Expr& c : children)
+  {
+    vchildren.push_back(c.getValue());
+  }
+  Expr nil = d_tc.computeConstructorTermInternal(ai, children);
+  return mkApplyAttr(ai, vchildren, nil, true);
 }
 
 Expr State::mkDisambiguatedType(const Expr& disambPat,
@@ -1210,7 +1222,8 @@ ExprValue* State::mkLiteralInternal(Literal& l)
 
 Expr State::mkApplyAttr(AppInfo* ai,
                         const std::vector<ExprValue*>& vchildren,
-                        const Expr& consTerm)
+                        const Expr& consTerm,
+                        bool isList)
 {
   ExprValue* hd = vchildren[0];
   Trace("state-debug") << "Process category " << ai->d_attrCons << " for "
@@ -1301,7 +1314,7 @@ Expr State::mkApplyAttr(AppInfo* ai,
           i++;
         }
         // if we are a non-singleton list with fewer than 2 non-list children
-        if (isNsNil && nlistTerms<2)
+        if (isNsNil && nlistTerms < 2 && !isList)
         {
           // If we are a "non-singleton" kind, we add singleton elimination.
           // Note that this case is applied possibly on ground arguments,
@@ -1376,24 +1389,13 @@ Expr State::mkApplyAttr(AppInfo* ai,
     break;
     case Attr::ARG_LIST:
     {
-      Expr argList;
-      // If there is only one argument, and it was marked :list, then it is
-      // not desugared.
-      if (vchildren.size() == 2 && getAttributeKind(vchildren[1]) == Attr::LIST)
+      Assert(!consTerm.isNull());
+      std::vector<Expr> args;
+      for (size_t i = 1; i < nchild; i++)
       {
-        argList = Expr(vchildren[1]);
+        args.emplace_back(vchildren[i]);
       }
-      else
-      {
-        std::vector<Expr> cchildren;
-        Assert(!consTerm.isNull());
-        cchildren.push_back(consTerm);
-        for (size_t i = 1, nchild = vchildren.size(); i < nchild; i++)
-        {
-          cchildren.emplace_back(vchildren[i]);
-        }
-        argList = mkExpr(Kind::APPLY, cchildren);
-      }
+      Expr argList = mkList(consTerm, args);
       return Expr(
           mkExprInternal(Kind::APPLY, {vchildren[0], argList.getValue()}));
     }
@@ -1532,10 +1534,7 @@ Expr State::mkBinderList(const ExprValue* ev, const std::vector<Expr>& vs)
   Assert (!vs.empty());
   std::map<const ExprValue *, AppInfo>::const_iterator it = d_appData.find(ev);
   Assert (it!=d_appData.end());
-  std::vector<Expr> vlist;
-  vlist.push_back(it->second.d_attrConsTerm);
-  vlist.insert(vlist.end(), vs.begin(), vs.end());
-  return mkExpr(Kind::APPLY, vlist);
+  return mkList(it->second.d_attrConsTerm, vs);
 }
 
 Expr State::mkLetBinderList(const ExprValue* ev, const std::vector<std::pair<Expr, Expr>>& lls)
@@ -1552,10 +1551,7 @@ Expr State::mkLetBinderList(const ExprValue* ev, const std::vector<std::pair<Exp
   {
     vs.emplace_back(mkExpr(Kind::APPLY, {pairCons, ll.first, ll.second}));
   }
-  std::vector<Expr> vlist;
-  vlist.push_back(listCons);
-  vlist.insert(vlist.end(), vs.begin(), vs.end());
-  return mkExpr(Kind::APPLY, vlist);
+  return mkList(listCons, vs);
 }
 
 Attr State::getAttributeKind(const ExprValue* v) const
@@ -1566,18 +1562,6 @@ Attr State::getAttributeKind(const ExprValue* v) const
     return ai->d_attrCons;
   }
   return Attr::NONE;
-}
-
-bool State::isOverloaded(const Expr& e) const
-{
-  for (const std::pair<const std::string, std::vector<Expr>>& ov : d_overloads)
-  {
-    if (std::find(ov.second.begin(), ov.second.end(), e) != ov.second.end())
-    {
-      return true;
-    }
-  }
-  return false;
 }
 
 Expr State::getAttributeTerm(const ExprValue* v) const
@@ -1737,8 +1721,7 @@ bool State::notifyStep(const std::string& name,
       // this collects the premises (pf F1) ... (pf Fn) and constructs
       // e.g. (pf (and F1 ... Fn)), where and is the operator marked with
       // :premise-list.
-      std::vector<Expr> achildren;
-      achildren.push_back(plCons);
+      std::vector<Expr> fs;
       for (Expr& e : premises)
       {
         // should be proofs
@@ -1750,21 +1733,10 @@ bool State::notifyStep(const std::string& name,
           }
           return false;
         }
-        achildren.push_back(e[0]);
-      }
-      // the (ground) nil terminator if applied to empty list
-      Expr ap = getAttributeTerm(plCons.getValue());
-      if (achildren.size() == 2)
-      {
-        // a list of one premise, note (f F1) is F1 if f is non-singleton
-        ap = mkExpr(Kind::EVAL_CONS, {plCons, achildren[1], ap});
-      }
-      else if (achildren.size() > 2)
-      {
-        ap = mkExpr(Kind::APPLY, achildren);
+        fs.push_back(e[0]);
       }
       // collects to a proof
-      Expr n = mkProof(ap);
+      Expr n = mkProof(mkList(plCons, fs));
       children.push_back(n);
     }
     else

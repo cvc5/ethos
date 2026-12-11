@@ -1,4 +1,5 @@
-; The operator of a premise list must not be overloaded.
+; The operator of a premise list must make lists of formulas. Here, `and` is the
+; overload that was declared last, which does not.
 (declare-const Int Type)
 (declare-consts <numeral> Int)
 (declare-const and (-> Bool Bool Bool) :right-assoc-nil true)

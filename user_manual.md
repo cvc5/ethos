@@ -517,6 +517,7 @@ For example,
 given `or` which is marked `:right-assoc-non-singleton-nil`,
 the list operator `(eo::list_repeat or a 1)` will return an `or`-list
 of length one and will *not* desugar to `a`.
+Likewise, it does not impact the lists that are constructed for `:arg-list`, `:binder`, `:let-binder` and the [premises of a rule](#premise-lists), which are never collapsed.
 
 #### Chainable
 
@@ -1673,8 +1674,9 @@ In particular, in this case `F` is bound to `(and F1 ... Fn)`.
 The conclusion of the rule returns `F` itself.
 
 The operator given as the second argument of `:premise-list` must have a ground nil terminator, that is, it must be marked `:right-assoc-nil`, `:left-assoc-nil`, `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, where the given terminator has no free parameters.
-Furthermore, it must not be overloaded at the point where the rule is declared.
+Furthermore, the operator must take formulas as its elements.
 Otherwise, the declaration of the rule is an error.
+If the operator is overloaded, then the overload that was declared last is used, unless another one is given via `eo::as`.
 
 The premises are always given as a list, including when there are fewer than two of them.
 In the example above, `F` is bound to `true` if no premises are provided, and to `(_ and F1 true)` if one is.

@@ -1,0 +1,29 @@
+; The arguments of an :arg-list operator are always given as a list, also if
+; there is only one and the list operator is marked
+; :right-assoc-non-singleton-nil.
+(declare-const and (-> Bool Bool Bool) :right-assoc-non-singleton-nil true)
+(declare-const f (-> Bool Bool) :arg-list and)
+(declare-const a Bool)
+(declare-const b Bool)
+
+(declare-rule is-true ((x Bool))
+  :args (x)
+  :requires ((x true))
+  :conclusion true
+)
+
+(step @a1 true :rule is-true :args ((eo::is_eq (f a) (_ f (_ and a true)))))
+(step @a2 true :rule is-true :args ((eo::is_eq (f a b) (_ f (and a b)))))
+
+; arguments that are marked :list
+(program $f-list ((xs Bool :list))
+  :signature (Bool) Bool
+  ((($f-list xs) (f xs)))
+)
+(program $f-cons ((x Bool) (xs Bool :list))
+  :signature (Bool Bool) Bool
+  ((($f-cons x xs) (f x xs)))
+)
+(step @l1 true :rule is-true :args ((eo::is_eq ($f-list (and a b)) (f a b))))
+(step @l2 true :rule is-true :args ((eo::is_eq ($f-cons a true) (f a))))
+(step @l3 true :rule is-true :args ((eo::is_eq ($f-cons a (_ and b true)) (f a b))))
