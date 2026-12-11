@@ -1417,6 +1417,9 @@ For example, assuming standard definitions of SMT-LIB literal values,
 `(- 1)` uses the first, `(- 0 1)` uses the second, and `(- 0.0 1.0)` uses the third.
 If a symbol is unapplied, then Ethos will interpret it as the most recently declared term for that symbol.
 
+The operators given to the attributes `:chainable`, `:pairwise`, `:arg-list`, `:binder` and `:let-binder`, as well as to `:premise-list`, must not be overloaded at the point where they are given.
+They may be overloaded afterwards, which does not impact the constants and rules that were declared before.
+
 > __Note:__ When multiple variants are possible, Ethos will use the most recent matching one and will _not_ throw a warning. This behavior permits the user to order the declarations from lower to higher precedence. For example, the SMT-LIB operator for subtraction should be declared _before_ the declaration for unary negation. If this were done in the opposite order, then `(- t)` would be interpreted as the partial application of subtraction to the term `t`.
 
 Furthermore, Ethos supports an operator `eo::as` for disambiguation whose syntax is `(eo::as <term> <type>)`.
@@ -1676,7 +1679,7 @@ The conclusion of the rule returns `F` itself.
 The operator given as the second argument of `:premise-list` must have a ground nil terminator, that is, it must be marked `:right-assoc-nil`, `:left-assoc-nil`, `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, where the given terminator has no free parameters.
 Furthermore, the operator must take formulas as its elements.
 Otherwise, the declaration of the rule is an error.
-If the operator is overloaded, then the overload that was declared last is used, unless another one is given via `eo::as`.
+As for the attributes above that take an operator, it must also [not be overloaded](#overloading).
 
 The premises are always given as a list, including when there are fewer than two of them.
 In the example above, `F` is bound to `true` if no premises are provided, and to `(_ and F1 true)` if one is.

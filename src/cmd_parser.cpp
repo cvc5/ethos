@@ -459,6 +459,7 @@ bool CmdParser::parseNextCommand()
         // :premise-list <pattern> <cons>
         Expr pat = d_eparser.parseExpr();
         plCons = d_eparser.parseExpr();
+        d_eparser.ensureNotOverloaded(":premise-list", plCons);
         // must be an operator for lists of formulas with a ground nil
         if (!isListNilAttr(d_state.getAttributeKind(plCons.getValue()))
             || !d_state.getAttributeTerm(plCons.getValue()).isGround())

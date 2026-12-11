@@ -8,6 +8,7 @@
  ******************************************************************************/
 #include "state.h"
 
+#include <algorithm>
 #include <cctype>
 #include <iostream>
 
@@ -1553,6 +1554,18 @@ Attr State::getAttributeKind(const ExprValue* v) const
     return ai->d_attrCons;
   }
   return Attr::NONE;
+}
+
+bool State::isOverloaded(const Expr& e) const
+{
+  for (const std::pair<const std::string, std::vector<Expr>>& ov : d_overloads)
+  {
+    if (std::find(ov.second.begin(), ov.second.end(), e) != ov.second.end())
+    {
+      return true;
+    }
+  }
+  return false;
 }
 
 Expr State::getAttributeTerm(const ExprValue* v) const

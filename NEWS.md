@@ -4,8 +4,9 @@ ethos 0.3.1 (unreleased)
 ========================
 
 - A single premise `F` of a rule with `:premise-list` is now given as a list of length one if the operator is marked `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, as for other operators with a nil terminator. Previously, it was given as `F` itself, so that a rule could not distinguish one premise `(and F1 F2)` from the two premises `F1` and `F2`. Rules whose conclusion relied on this should now use `eo::list_singleton_elim`.
-- The operator given to `:premise-list` must now have a ground nil terminator, e.g. be marked `:right-assoc-nil`. Otherwise, the declaration of the rule is an error. In particular, operators marked e.g. `:right-assoc` or `:chainable` are no longer accepted. The operator must also take formulas as its elements. If it is overloaded, the overload that was declared last is used, unless another one is given via `eo::as`.
-- Similarly, the lists constructed for `:arg-list`, `:binder` and `:let-binder` are no longer collapsed if they have length one and their constructor is marked `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`. If this constructor is overloaded, the overload is now determined when the attribute is declared, and not by the type of the arguments.
+- The operator given to `:premise-list` must now have a ground nil terminator, e.g. be marked `:right-assoc-nil`. Otherwise, the declaration of the rule is an error. In particular, operators marked e.g. `:right-assoc` or `:chainable` are no longer accepted. The operator must also take formulas as its elements.
+- Similarly, the lists constructed for `:arg-list`, `:binder` and `:let-binder` are no longer collapsed if they have length one and their constructor is marked `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`.
+- The operators given to `:premise-list`, `:chainable`, `:pairwise`, `:arg-list`, `:binder` and `:let-binder` must now not be overloaded at the point where they are given.
 - Fixed a bug where a term could be treated as overloaded if the name of a proof step was reused.
 
 ethos 0.3.0

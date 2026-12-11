@@ -199,7 +199,6 @@ set(ethos_test_file_list
     premise-list-non-singleton-left.eo
     premise-list-param-op.eo
     premise-list-overload-after.eo
-    premise-list-overload-as.eo
     binder-non-singleton.eo
     arg-list-non-singleton.eo
     overload-reuse-step-name.eo
@@ -328,7 +327,19 @@ ethos_fail_test(premise-list-non-singleton-fail.eo
 ethos_fail_test(premise-list-no-nil-fail.eo
                 "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(premise-list-overload-fail.eo
-                "Type checking failed")
+                "Expected an operator that is not overloaded for :premise-list")
+ethos_fail_test(premise-list-overload-as-fail.eo
+                "Expected an operator that is not overloaded for :premise-list")
+ethos_fail_test(overload-chainable-fail.eo
+                "Expected an operator that is not overloaded for :chainable")
+ethos_fail_test(overload-pairwise-fail.eo
+                "Expected an operator that is not overloaded for :pairwise")
+ethos_fail_test(overload-arg-list-fail.eo
+                "Expected an operator that is not overloaded for :arg-list")
+ethos_fail_test(overload-binder-fail.eo
+                "Expected an operator that is not overloaded for :binder")
+ethos_fail_test(overload-let-binder-fail.eo
+                "Expected an operator that is not overloaded for :let-binder")
 ethos_fail_test(premise-list-non-ground-nil-fail.eo
                 "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(concat-width-limit-fail.eo

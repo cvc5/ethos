@@ -223,6 +223,11 @@ class ExprParser
    */
   void ensureNoMacroOverload(const std::string& name, const Expr& e);
   /**
+   * Report an error if op is overloaded, where op is the operator that is given
+   * to the attribute key, e.g. :binder.
+   */
+  void ensureNotOverloaded(const std::string& key, const Expr& op);
+  /**
    * If t is the application of a binder to a term in the scope of its
    * variables, i.e. ((f vl) b) where f is marked :binder, or more generally
    * ((...((f vl) b1) ...) b), return the list vl of the variables it binds in

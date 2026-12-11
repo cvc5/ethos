@@ -297,6 +297,11 @@ class State
    * term impacts how the symbol v is parsed on interpreted.
    */
   Expr getAttributeTerm(const ExprValue* v) const;
+  /**
+   * Is e one of the terms that an overloaded name may refer to? This includes
+   * the first one that was declared with that name.
+   */
+  bool isOverloaded(const Expr& e) const;
   /** make binder list */
   Expr mkBinderList(const ExprValue* ev, const std::vector<Expr>& vs);
   /** */

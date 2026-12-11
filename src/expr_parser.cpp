@@ -1247,21 +1247,30 @@ void ExprParser::parseAttributeList(
           case Attr::LEFT_ASSOC_NIL:
           case Attr::RIGHT_ASSOC_NS_NIL:
           case Attr::LEFT_ASSOC_NS_NIL:
-          case Attr::CHAINABLE:
-          case Attr::PAIRWISE:
-          case Attr::BINDER:
-          case Attr::ARG_LIST:
           {
             // requires an expression that follows
             handled = true;
             val = parseExpr();
           }
             break;
+          case Attr::CHAINABLE:
+          case Attr::PAIRWISE:
+          case Attr::BINDER:
+          case Attr::ARG_LIST:
+          {
+            // requires an operator that follows
+            handled = true;
+            val = parseExpr();
+            ensureNotOverloaded(key, val);
+          }
+            break;
           case Attr::LET_BINDER:
           {
-            // requires an expression pair that follows
+            // requires a pair of operators that follows
             handled = true;
             val = parseExprPair();
+            ensureNotOverloaded(key, val[0]);
+            ensureNotOverloaded(key, val[1]);
           }
             break;
             default: break;
@@ -1544,6 +1553,17 @@ void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
     d_lex.parseError("The symbol " + name
                      + " has the name of a definition, which is not supported "
                        "when definitions are expanded.");
+  }
+}
+
+void ExprParser::ensureNotOverloaded(const std::string& key, const Expr& op)
+{
+  if (d_state.isOverloaded(op))
+  {
+    std::stringstream ss;
+    ss << "Expected an operator that is not overloaded for " << key << ", got "
+       << op;
+    d_lex.parseError(ss.str());
   }
 }
 
