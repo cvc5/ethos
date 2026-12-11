@@ -1558,10 +1558,10 @@ void ExprParser::ensureNoMacroOverload(const std::string& name, const Expr& e)
 
 void ExprParser::ensureNotOverloaded(const std::string& key, const Expr& op)
 {
-  if (d_state.isOverloaded(op))
+  if (!isSymbol(op.getKind()) || d_state.isOverloaded(op))
   {
     std::stringstream ss;
-    ss << "Expected an operator that is not overloaded for " << key << ", got "
+    ss << "Expected a symbol that is not overloaded for " << key << ", got "
        << op;
     d_lex.parseError(ss.str());
   }

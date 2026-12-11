@@ -164,7 +164,6 @@ set(ethos_test_file_list
     as-return-overload.eo
     datatypes-split-rule-param.eo
     datatypes-split-rule-param-uinst.eo
-    overload-define.eo
     nested-requires.eo
     pairwise-singleton.eo
     quote-opaque.eo
@@ -209,7 +208,6 @@ set(ethos_test_file_list
     quant-sk-type.eo
     fwd-decl-nground.eo
     require-proof-of-false.eo
-    overload-define-lambda.eo
     concat-width-max.eo
     overload-param-nil.eo
 )
@@ -328,19 +326,23 @@ ethos_fail_test(premise-list-non-singleton-fail.eo
 ethos_fail_test(premise-list-no-nil-fail.eo
                 "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(premise-list-overload-fail.eo
-                "Expected an operator that is not overloaded for :premise-list")
+                "Expected a symbol that is not overloaded for :premise-list")
 ethos_fail_test(premise-list-overload-as-fail.eo
-                "Expected an operator that is not overloaded for :premise-list")
+                "Expected a symbol that is not overloaded for :premise-list")
 ethos_fail_test(overload-chainable-fail.eo
-                "Expected an operator that is not overloaded for :chainable")
+                "Expected a symbol that is not overloaded for :chainable")
 ethos_fail_test(overload-pairwise-fail.eo
-                "Expected an operator that is not overloaded for :pairwise")
+                "Expected a symbol that is not overloaded for :pairwise")
 ethos_fail_test(overload-arg-list-fail.eo
-                "Expected an operator that is not overloaded for :arg-list")
+                "Expected a symbol that is not overloaded for :arg-list")
 ethos_fail_test(overload-binder-fail.eo
-                "Expected an operator that is not overloaded for :binder")
+                "Expected a symbol that is not overloaded for :binder")
+ethos_fail_test(overload-binder-as-fail.eo
+                "Expected a symbol that is not overloaded for :binder")
+ethos_fail_test(overload-define-fail.eo
+                "Cannot define g, since the symbol is already bound")
 ethos_fail_test(overload-let-binder-fail.eo
-                "Expected an operator that is not overloaded for :let-binder")
+                "Expected a symbol that is not overloaded for :let-binder")
 ethos_fail_test(premise-list-non-formula-fail.eo
                 "Expected an operator that takes formulas as its elements for")
 ethos_fail_test(premise-list-non-ground-nil-fail.eo

@@ -16,4 +16,4 @@
 
 ; pairwise with one argument reduces to the neutral element
 (declare-const c2 (eo::requires c true Bool))
-(define test1 () c2 :type Bool)
+(define test2 () c2 :type Bool)

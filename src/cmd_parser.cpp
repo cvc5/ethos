@@ -639,6 +639,11 @@ bool CmdParser::parseNextCommand()
     {
       d_state.pushScope();
       std::string name = d_eparser.parseSymbol();
+      if (tok == Token::DEFINE && !d_state.getVar(name).isNull())
+      {
+        d_lex.parseError("Cannot define " + name
+                         + ", since the symbol is already bound");
+      }
       //d_state.checkUserSymbol(name);
       std::vector<Expr> impls;
       std::vector<Expr> opaques;

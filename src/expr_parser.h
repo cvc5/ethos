@@ -223,8 +223,8 @@ class ExprParser
    */
   void ensureNoMacroOverload(const std::string& name, const Expr& e);
   /**
-   * Report an error if op is overloaded, where op is the operator that is given
-   * to the attribute key, e.g. :binder.
+   * Report an error if op is not a symbol or is overloaded, where op is the
+   * operator that is given to the attribute key, e.g. :binder.
    */
   void ensureNotOverloaded(const std::string& key, const Expr& op);
   /**

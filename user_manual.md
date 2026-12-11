@@ -1416,8 +1416,9 @@ In particular, if a symbol is overloaded, Ethos will use the most recently decla
 For example, assuming standard definitions of SMT-LIB literal values,
 `(- 1)` uses the first, `(- 0 1)` uses the second, and `(- 0.0 1.0)` uses the third.
 If a symbol is unapplied, then Ethos will interpret it as the most recently declared term for that symbol.
+Note that `define` cannot be used to overload a symbol, i.e. it is an error to define a name that is already bound.
 
-The operators given to the attributes `:chainable`, `:pairwise`, `:arg-list`, `:binder` and `:let-binder`, as well as to `:premise-list`, must not be overloaded at the point where they are given.
+The operators given to the attributes `:chainable`, `:pairwise`, `:arg-list`, `:binder` and `:let-binder`, as well as to `:premise-list`, must be symbols that are not overloaded at the point where they are given.
 They may be overloaded afterwards, which does not impact the constants and rules that were declared before.
 
 > __Note:__ When multiple variants are possible, Ethos will use the most recent matching one and will _not_ throw a warning. This behavior permits the user to order the declarations from lower to higher precedence. For example, the SMT-LIB operator for subtraction should be declared _before_ the declaration for unary negation. If this were done in the opposite order, then `(- t)` would be interpreted as the partial application of subtraction to the term `t`.
