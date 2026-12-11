@@ -8,6 +8,7 @@
  ******************************************************************************/
 #include "state.h"
 
+#include <algorithm>
 #include <cctype>
 #include <iostream>
 
@@ -1567,6 +1568,18 @@ Attr State::getAttributeKind(const ExprValue* v) const
   return Attr::NONE;
 }
 
+bool State::isOverloaded(const Expr& e) const
+{
+  for (const std::pair<const std::string, std::vector<Expr>>& ov : d_overloads)
+  {
+    if (std::find(ov.second.begin(), ov.second.end(), e) != ov.second.end())
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
 Expr State::getAttributeTerm(const ExprValue* v) const
 {
   const AppInfo* ai = getAppInfo(v);
@@ -1741,14 +1754,12 @@ bool State::notifyStep(const std::string& name,
       }
       // the (ground) nil terminator if applied to empty list
       Expr ap = getAttributeTerm(plCons.getValue());
-      Attr ck = getAttributeKind(plCons.getValue());
-      if (achildren.size() == 2
-          && (ck == Attr::RIGHT_ASSOC_NS_NIL || ck == Attr::LEFT_ASSOC_NS_NIL))
+      if (achildren.size() == 2)
       {
-        // a list of one premise, since (f F1) is F1 if f is non-singleton
+        // a list of one premise, note (f F1) is F1 if f is non-singleton
         ap = mkExpr(Kind::EVAL_CONS, {plCons, achildren[1], ap});
       }
-      else if (achildren.size() > 1)
+      else if (achildren.size() > 2)
       {
         ap = mkExpr(Kind::APPLY, achildren);
       }

@@ -4,7 +4,7 @@ ethos 0.3.1 (unreleased)
 ========================
 
 - A single premise `F` of a rule with `:premise-list` is now given as a list of length one if the operator is marked `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, as for other operators with a nil terminator. Previously, it was given as `F` itself, so that a rule could not distinguish one premise `(and F1 F2)` from the two premises `F1` and `F2`. Rules whose conclusion relied on this should now use `eo::list_singleton_elim`.
-- The operator given to `:premise-list` must now have a ground nil terminator, e.g. be marked `:right-assoc-nil`. Otherwise, the declaration of the rule is an error. In particular, operators marked e.g. `:right-assoc` or `:chainable` are no longer accepted.
+- The operator given to `:premise-list` must now have a ground nil terminator, e.g. be marked `:right-assoc-nil`. Otherwise, the declaration of the rule is an error. In particular, operators marked e.g. `:right-assoc` or `:chainable` are no longer accepted. The operator must also not be overloaded when the rule is declared.
 
 ethos 0.3.0
 ===========

@@ -1672,7 +1672,9 @@ When applying this rule, the formulas proven to this rule (say `F1 ... Fn`) will
 In particular, in this case `F` is bound to `(and F1 ... Fn)`.
 The conclusion of the rule returns `F` itself.
 
-The operator given as the second argument of `:premise-list` must have a ground nil terminator, that is, it must be marked `:right-assoc-nil`, `:left-assoc-nil`, `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, where the given terminator has no free parameters. Otherwise, the declaration of the rule is an error.
+The operator given as the second argument of `:premise-list` must have a ground nil terminator, that is, it must be marked `:right-assoc-nil`, `:left-assoc-nil`, `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, where the given terminator has no free parameters.
+Furthermore, it must not be overloaded at the point where the rule is declared.
+Otherwise, the declaration of the rule is an error.
 
 The premises are always given as a list, including when there are fewer than two of them.
 In the example above, `F` is bound to `true` if no premises are provided, and to `(_ and F1 true)` if one is.

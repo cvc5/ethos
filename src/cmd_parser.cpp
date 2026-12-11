@@ -459,6 +459,14 @@ bool CmdParser::parseNextCommand()
         // :premise-list <pattern> <cons>
         Expr pat = d_eparser.parseExpr();
         plCons = d_eparser.parseExpr();
+        if (d_state.isOverloaded(plCons))
+        {
+          std::stringstream ss;
+          ss << "Expected an operator that is not overloaded for "
+                ":premise-list, got "
+             << plCons;
+          d_lex.parseError(ss.str());
+        }
         if (!isListNilAttr(d_state.getAttributeKind(plCons.getValue()))
             || !d_state.getAttributeTerm(plCons.getValue()).isGround())
         {

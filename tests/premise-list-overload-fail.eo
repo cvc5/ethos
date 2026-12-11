@@ -1,0 +1,10 @@
+; The operator of a premise list must not be overloaded.
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const and (-> Bool Bool Bool) :right-assoc-nil true)
+(declare-const and (-> Int Int Int) :right-assoc-nil 0)
+
+(declare-rule and-intro ((F Bool))
+  :premise-list F and
+  :conclusion F
+)
