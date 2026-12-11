@@ -43,11 +43,13 @@ over one stops at the first symbol the semantics says nothing about.
 
 What the compiler has to refuse is checked by what it says, see REFUSED, and
 what it has to take whatever the order of a signature by its taking it, see
-GIVEN.
+GIVEN. Lean is not run, so what it is known to reject is looked for in the text
+of what was written, see undefined and ill_formed.
 """
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -129,6 +131,11 @@ REACHED = {
         'SmtType': 'None Bool Int Datatype TypeRef USort FunType DtcAppType',
         'SmtValue': 'NotValue Boolean Numeral Fun UValue DtCons Apply'}}
 
+# What the Lean of a whole signature has although no rule of these two calls it,
+# and a builtin that it goes without since none does.
+UNCALLED = ('__eo_translatable_proof', '__eo_state_proven_nth')
+TRIMMED = '__eo_list_concat'
+
 # What the compiler has to refuse: a signature, its semantics, what that says
 # beside, and what the error has to say. A calculus without datatypes declares
 # none and means nothing by one, and a name the desugar stage writes a
@@ -194,6 +201,22 @@ GIVEN_SEMANTICS = """
 """
 
 
+# What is put beside the SMT-LIB semantics to say that a program over datatypes is
+# kept. That semantics is the same for every calculus, so one without datatypes
+# is compiled as if it did not say so.
+SMT_SEMANTICS = os.path.join(ROOT, 'tools', 'eoc', 'semantics', 'smt.eos')
+KEPT = """
+(program $smtx_dt_is_null ((c SmtDatatypeCons) (d SmtDatatype))
+  :keep
+  :signature (SmtDatatype) <bool>
+  (
+  (($smtx_dt_is_null $dt_null) "true")
+  (($smtx_dt_is_null d) "false")
+  )
+)
+"""
+
+
 # What the driver calls each of them, where that is not the name above: the
 # eo-meta backend is the desugar stage answering the natives another way, and
 # sygus is the same verification condition asked as a synthesis query.
@@ -234,9 +257,10 @@ def run(what, extra, signature, target, semantics, build_dir, out_dir, cvc5):
     sys.exit(1)
 
 
-def compiled(text, semantics, more, build_dir):
+def compiled(text, semantics, more, build_dir, smt_more=None):
   """Compile a signature given as its text to Lean, under a semantics and what
-  is said beside it: whether that finished, and what it said."""
+  is said beside it, and beside the SMT-LIB semantics if anything is: whether
+  that finished, what it said, and the Lean it wrote."""
   with tempfile.TemporaryDirectory() as temp:
     signature = os.path.join(temp, 'given.eo')
     given = os.path.join(temp, 'given.eos')
@@ -245,20 +269,29 @@ def compiled(text, semantics, more, build_dir):
     shutil.copyfile(semantics, given)
     with open(given, 'a', encoding='utf-8') as fh:
       fh.write(more)
+    smt = []
+    if smt_more is not None:
+      smt = ['--smt-semantics', os.path.join(temp, 'given_smt.eos')]
+      shutil.copyfile(SMT_SEMANTICS, smt[1])
+      with open(smt[1], 'a', encoding='utf-8') as fh:
+        fh.write(smt_more)
+    out = os.path.join(temp, 'out')
     done = subprocess.run(
         [sys.executable, DRIVER, 'lean', '--build-dir', build_dir,
-         '--final-out-dir', os.path.join(temp, 'out'), '--no-build',
-         '--skip-cvc5', '--semantics', given, '--all', signature],
+         '--final-out-dir', out, '--no-build',
+         '--skip-cvc5', '--semantics', given, *smt, '--all', signature],
         cwd=ROOT, capture_output=True, text=True)
+    lean = os.path.join(out, 'lean')
     return (done.returncode == 0,
-            ' '.join((done.stdout + done.stderr).split()))
+            ' '.join((done.stdout + done.stderr).split()),
+            lean_text(lean) if done.returncode == 0 else '')
 
 
 def refused(build_dir):
   """What of REFUSED the compiler took, or refused saying something else."""
   wrong = []
   for text, semantics, more, message in REFUSED:
-    taken, said = compiled(text, semantics, more, build_dir)
+    taken, said, _ = compiled(text, semantics, more, build_dir)
     if taken or message not in said:
       wrong.append((message, 'was accepted' if taken
                     else 'was refused saying something else'))
@@ -270,11 +303,37 @@ def misordered(build_dir):
   wrong = []
   for where, mark in (('the block of the type', '; -- T'),
                       ('a block of its own', '')):
-    taken, said = compiled(GIVEN, PROPOSITIONAL, GIVEN_SEMANTICS % mark,
-                           build_dir)
+    taken, said, _ = compiled(GIVEN, PROPOSITIONAL, GIVEN_SEMANTICS % mark,
+                              build_dir)
     if not taken:
       wrong.append((where, said[-300:]))
   return wrong
+
+
+def miskept(build_dir):
+  """What is wrong with how KEPT is compiled, if anything: it is kept in a
+  calculus with datatypes, and not in one without."""
+  with open(PROPOSITIONAL, encoding='utf-8') as fh:
+    semantics = fh.read()
+  exclude = '(define-feature datatypes :exclude)'
+  assert exclude in semantics
+  with tempfile.TemporaryDirectory() as temp:
+    with_datatypes = os.path.join(temp, 'with.eos')
+    with open(with_datatypes, 'w', encoding='utf-8') as fh:
+      fh.write(semantics.replace(exclude, ''))
+    for given, want in ((PROPOSITIONAL, False), (with_datatypes, True)):
+      taken, said, lean = compiled(GIVEN.replace('(p F)', 'F'), given,
+                                   '(define-symbol p (x) :term x)\n'
+                                   '(define-symbol T () :type Bool)\n',
+                                   build_dir, KEPT)
+      if not taken:
+        return 'was refused: ' + said[-300:]
+      if ('__smtx_dt_is_null' in lean) != want:
+        return 'is %s a calculus with%s datatypes' % (
+            ('not in', '') if want else ('in', 'out'))
+      if not want and 'SmtDatatype' in lean:
+        return 'brings datatypes into a calculus without them'
+  return None
 
 
 def undefined(out_dir):
@@ -325,12 +384,72 @@ def constructors(text):
                                r'(.*?)^\s*$', text)}
 
 
+def ill_formed(out_dir):
+  """What is said of a Lean output that Lean rejects and no name tells: a
+  `mutual` with nothing in it, and a dispatcher over the rules that has a case
+  for the rest of them where there is none."""
+  bad = []
+  for path, _dirs, _files in os.walk(out_dir):
+    if os.path.basename(path) != 'lean':
+      continue
+    text = lean_text(path)
+    if re.search(r'(?m)^mutual\s+end$', text):
+      bad.append((path, 'has an empty mutual block'))
+    rules = set(re.findall(r'(?m)^  \| (\S+) : CRule$', text))
+    with open(os.path.join(path, 'Proofs', 'RuleLemmas.lean'),
+              encoding='utf-8') as fh:
+      dispatchers = fh.read().split('  cases r with\n')[1:]
+    for cases in dispatchers:
+      given = set(re.findall(r'(?m)^  \| (\S+) =>', cases))
+      if ('_' in given) == (rules <= given):
+        bad.append((path, 'has a dispatcher over the rules whose last case is '
+                    + ('not needed' if '_' in given else 'missing')))
+  return bad
+
+
+def miscounted(out_dir):
+  """Where lean-contents.json does not say what the Lean beside it has."""
+  bad = []
+  for path, _dirs, _files in os.walk(out_dir):
+    if os.path.basename(path) != 'lean':
+      continue
+    text = lean_text(path)
+    found = constructors(text)
+    ops = {m[1] or '0': re.findall(r'(?m)^  \| (\S+) : UserOp', m[2])
+           for m in re.finditer(r'(?ms)^inductive UserOp(\d*) .*?where\n'
+                                r'(.*?)^\s*$', text)}
+    pops = re.search(r'(?ms)^def __eo_cmd_step_pop_proven .*?^$', text)[0]
+    want = {
+        'types': found['SmtType'],
+        'values': found['SmtValue'],
+        'operators': {n: cs for n, cs in ops.items() if cs != ['None']},
+        'step_pop_rules': re.findall(r'CRule\.(\w+)', pops),
+        'excluded_features':
+            [] if 'SmtDatatype' in found else ['datatypes'],
+        'premise_list_operators': sorted(set(re.findall(
+            r'__eo_mk_premise_list \(Term\.UOp UserOp\.(\w+)\)', text)))}
+    contents = os.path.join(os.path.dirname(path), 'lean-contents.json')
+    with open(contents, encoding='utf-8') as fh:
+      said = json.load(fh)
+    bad.extend((contents, 'says %s is %s, where the Lean has %s'
+                % (key, said[key], cs))
+               for key, cs in want.items() if said[key] != cs)
+  return bad
+
+
 def unreached(out_dir):
-  """Where a whole signature has other types or values than REACHED says."""
+  """Where a whole signature has other types or values than REACHED says, or
+  other definitions than UNCALLED and TRIMMED do."""
   bad = []
   for name, want in REACHED.items():
     path = os.path.join(out_dir, name, 'whole', 'lean')
-    found = constructors(lean_text(path))
+    text = lean_text(path)
+    found = constructors(text)
+    bad.extend('the Lean of %s lacks %s' % (name, d) for d in UNCALLED
+               if 'def %s ' % d not in text)
+    if 'def %s ' % TRIMMED in text:
+      bad.append('the Lean of %s has %s, which nothing there calls'
+                 % (name, TRIMMED))
     for t, cs in want.items():
       if found.get(t) != cs.split():
         bad.append('the Lean of %s has the %s constructors "%s", where it '
@@ -444,6 +563,8 @@ def main():
     found = digests(out_dir)
     missing = [(os.path.relpath(p, out_dir), n) for p, n in undefined(out_dir)]
     extra = unreached(out_dir)
+    extra += ['%s %s' % (os.path.relpath(p, out_dir), what)
+              for p, what in ill_formed(out_dir) + miscounted(out_dir)]
   finally:
     if not keep:
       subprocess.run(['rm', '-rf', out_dir], check=False)
@@ -460,7 +581,10 @@ def main():
   for where, said in order:
     report.error('a case that calls a program in %s was refused: %s'
                  % (where, said))
-  if wrong or order:
+  kept = miskept(build_dir)
+  if kept is not None:
+    report.error('a program over datatypes that says :keep ' + kept)
+  if wrong or order or kept is not None:
     return 1
   if a.update:
     write_expected(found)

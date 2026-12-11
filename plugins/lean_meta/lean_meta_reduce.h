@@ -273,8 +273,24 @@ class LeanMetaReduce : public MetaReducePlugin
    * the module now being written names it, see NativeLayer::use.
    */
   std::string getEmbedName(const Expr& oApp, MetaKind ctx = MetaKind::EUNOIA);
-  /** Print one checker step include case. */
-  void printStepCase(std::ostream& out, const std::string& str, bool isPop);
+  /** Print the case of the rule str in the dispatcher of its kind of step. */
+  void printStepCase(std::ostream& out,
+                     const std::string& str,
+                     bool isPop) const;
+  /**
+   * The cases of the dispatcher over the rules that discharge an assumption,
+   * if isPop is true, or over the others. They are followed by one for every
+   * rule that is not among them, unless they are all the rules there are.
+   */
+  std::string printRuleCases(bool isPop) const;
+  /**
+   * Read off the checker which rules discharge an assumption, i.e. have a case
+   * in $eo_cmd_step_pop_proven, and what the premises of a rule are gathered
+   * with.
+   */
+  void readRuleCases();
+  /** Write text to path, relative to the output root. */
+  static void writeTable(const std::string& path, const std::string& text);
   /** Return true if c can be printed as an atomic Eunoia term. */
   bool isAtomicEo(const Expr& c, const std::string& cname, size_t& uarity);
   /** Return true if c can be printed as an atomic SMT term. */
@@ -331,6 +347,8 @@ class LeanMetaReduce : public MetaReducePlugin
     std::string type;
     std::vector<std::string> fields;
     bool userOp = false;
+    /** How many indices a user operator takes. */
+    size_t indices = 0;
     std::string unsupported;
   };
   std::vector<EmbedCtor> d_embedCtors;
@@ -353,6 +371,23 @@ class LeanMetaReduce : public MetaReducePlugin
    * runtime) relates its store to this Lean with it.
    */
   std::string printEmbeddingTable() const;
+  /**
+   * What the generated Lean has, as JSON, for whoever installs it
+   * (lean_meta_contents_gen.json, published as lean-contents.json, version 1):
+   *
+   *   {"version": 1, "excluded_features": ["datatypes"],
+   *     "types": ["None", "Bool", ...], "values": ["NotValue", ...],
+   *     "operators": {"0": ["and", ...], "1": ["extract", ...]},
+   *     "step_rules": ["contra", ...], "step_pop_rules": ["scope"],
+   *     "premise_list_operators": ["and"]}
+   *
+   * `types` and `values` are the constructors of SmtType and SmtValue, and
+   * `operators` those of UserOp, UserOp1, ..., by the number of indices. Each
+   * rule is of one of the two kinds of step; those of the second discharge an
+   * assumption. The last are the operators that some rule gathers its premises
+   * with.
+   */
+  std::string printContents() const;
   /** The programs as they were defined, in order, for printCaseDefs. */
   std::vector<std::pair<Expr, Expr>> d_rawProgs;
   /** Whether any generated definitions have been seen. */
@@ -432,12 +467,12 @@ class LeanMetaReduce : public MetaReducePlugin
   std::stringstream d_cmdDt;
   /** Checker rule datatype cases. */
   std::stringstream d_ruleDt;
-  /** Rule include cases. */
-  std::stringstream d_rlInclude;
-  /** Checker step include cases. */
-  std::stringstream d_rlIncludeStep;
-  /** Checker step-pop include cases. */
-  std::stringstream d_rlIncludeStepPop;
+  /** The rules to write a lemma for, in order. */
+  std::vector<std::string> d_lemmaRules;
+  /** The rules that discharge an assumption, see readRuleCases. */
+  std::set<std::string> d_popRules;
+  /** What some rule gathers its premises with, see readRuleCases. */
+  std::set<std::string> d_premiseListOps;
   /** List of program definitions */
   std::vector<Expr> d_progDefs;
   /** Map from each program symbol to its definition. */

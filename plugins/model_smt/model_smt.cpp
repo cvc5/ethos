@@ -172,14 +172,42 @@ void ModelSmt::loadDefs()
   // which is a block of the other file, so what the one needs of the other is
   // taken as well.
   auto select = [this](const std::set<std::string>& ofSyms,
-                       std::set<std::string> ofNames) {
+                       std::set<std::string> ofNames,
+                       bool keep = true) {
     std::vector<const DefsBlock*> in = d_inputDefs.select(ofSyms, ofNames);
     const std::set<std::string> uses = d_inputDefs.externalUses(in);
     ofNames.insert(uses.begin(), uses.end());
-    std::vector<const DefsBlock*> ret = d_smtDefs.select(ofSyms, ofNames);
+    std::vector<const DefsBlock*> ret =
+        d_smtDefs.select(ofSyms, ofNames, keep);
     ret.insert(ret.end(), in.begin(), in.end());
     return ret;
   };
+  // The SMT-LIB semantics is the same for every calculus, so it may say to keep
+  // an entry over a feature that this one goes without, which is then not kept.
+  // Such an entry needs something that only the feature has a use for, i.e.
+  // that the template asks for in the regions of the feature alone.
+  const std::map<std::string, std::string> excluded =
+      excludedNames("plugins/model_smt/model_smt.eo");
+  if (!excluded.empty())
+  {
+    std::set<std::string> withFeatures =
+        namesIn(readWhole("plugins/model_smt/model_smt.eo"));
+    withFeatures.insert(names.begin(), names.end());
+    const std::vector<const DefsBlock*> without = select(syms, names, false);
+    std::set<std::string> ofFeatures;
+    for (const std::pair<const std::string, std::string>& e : excluded)
+    {
+      ofFeatures.insert(e.first);
+    }
+    for (const DefsBlock* b : select(syms, withFeatures, false))
+    {
+      if (std::find(without.begin(), without.end(), b) == without.end())
+      {
+        ofFeatures.insert(b->d_defs.begin(), b->d_defs.end());
+      }
+    }
+    d_smtDefs.forgetKeepOf(ofFeatures);
+  }
   const std::vector<const DefsBlock*> blocks = select(syms, names);
   for (const Literal& l : literals)
   {
@@ -194,8 +222,6 @@ void ModelSmt::loadDefs()
   // None of them can name what the template has only with a feature that the
   // calculus goes without. What brought one in is a symbol of the input, so
   // that is what the message is about.
-  const std::map<std::string, std::string> excluded =
-      excludedNames("plugins/model_smt/model_smt.eo");
   for (const DefsBlock* b : blocks)
   {
     for (const std::string& u : b->d_uses)

@@ -1447,6 +1447,7 @@ void LeanMetaReduce::recordEmbedCtor(const Expr& e,
   if (tk == MetaKind::EUNOIA && isAtomicEo(c, cnamek, uarity))
   {
     rec.userOp = true;
+    rec.indices = uarity;
     rec.type = "UserOp";
     if (uarity > 0)
     {
@@ -2537,12 +2538,30 @@ void LeanMetaReduce::finalizeSmtModel()
   Trace("lean-meta") << "Write lean-defs " << outPath << std::endl;
 }
 
+void LeanMetaReduce::writeTable(const std::string& path,
+                                const std::string& text)
+{
+  const std::string outPath = getOutputPath(path);
+  std::ofstream out(outPath);
+  if (!out || !(out << text))
+  {
+    EO_FATAL() << "lean-meta: cannot write " << outPath;
+  }
+}
+
 void LeanMetaReduce::finalizeSpec()
 {
+  // Lean does not parse a `mutual` with nothing in it, which is what a calculus
+  // without datatypes would give: only what transforms one is recursive here.
+  std::string isObjDefs = d_eoIsObjDefs.str();
+  if (!isObjDefs.empty())
+  {
+    isObjDefs = "mutual\n\n" + isObjDefs + "\n\nend";
+  }
   const std::string outPathTranslate = emitResourceFile(
       "plugins/lean_meta/lean_meta_smt_translate.lean",
       "plugins/lean_meta/lean_meta_smt_translate_gen.lean",
-      {{"$LEAN_EO_IS_OBJ_DEFS$", d_eoIsObjDefs.str()},
+      {{"$LEAN_EO_IS_OBJ_DEFS$", isObjDefs},
        {"$LEAN_EO_IS_OBJ_SIMPLE_DEFS$", d_eoIsObjDefsSimple.str()}});
   Trace("lean-meta") << "Write lean-translate " << outPathTranslate
                      << std::endl;
@@ -2562,24 +2581,162 @@ void LeanMetaReduce::finalizeSpec()
                    {{"$LEAN_CASE_DEFS$", d_caseDefs.str()}});
   // the constructors of the embedding, as data for a consumer that relates
   // a backend's representation of the checker's values to this Lean
-  std::string tablePath =
-      getOutputPath("plugins/lean_meta/lean_meta_embedding_gen.json");
-  std::ofstream table(tablePath);
-  if (!table || !(table << printEmbeddingTable()))
+  writeTable("plugins/lean_meta/lean_meta_embedding_gen.json",
+             printEmbeddingTable());
+}
+
+void LeanMetaReduce::readRuleCases()
+{
+  const std::string rulePrefix = "$emb_r.";
+  for (const std::pair<Expr, Expr>& p : d_rawProgs)
   {
-    EO_FATAL() << "lean-meta: cannot write " << tablePath;
+    const std::string name = getName(p.first);
+    const bool isPop = name == "$eo_cmd_step_pop_proven";
+    if (!isPop && name != "$eo_cmd_step_proven")
+    {
+      continue;
+    }
+    for (size_t i = 0, ncases = p.second.getNumChildren(); i < ncases; i++)
+    {
+      // ($eo_cmd_step[_pop]_proven S <rule> ...), the last case of which is of
+      // any rule
+      const std::string rule = getName(p.second[i][0][2]);
+      if (rule.compare(0, rulePrefix.size(), rulePrefix) != 0)
+      {
+        continue;
+      }
+      if (isPop)
+      {
+        d_popRules.insert(cleanSmtId(rule.substr(rulePrefix.size())));
+      }
+      for (const Expr& a : getSubtermsKind(Kind::APPLY, p.second[i][1]))
+      {
+        std::string op;
+        if (getName(a[0]) == "$eo_mk_premise_list")
+        {
+          getMetaKind(d_state, a[1], op);
+          d_premiseListOps.insert(cleanSmtId(op));
+        }
+      }
+    }
   }
+}
+
+std::string LeanMetaReduce::printRuleCases(bool isPop) const
+{
+  std::stringstream cases;
+  std::set<std::string> handled;
+  for (const std::string& r : d_lemmaRules)
+  {
+    if ((d_popRules.count(r) != 0) == isPop)
+    {
+      printStepCase(cases, r, isPop);
+      handled.insert(r);
+    }
+  }
+  // Lean rejects an alternative that no constructor is left for. A signature
+  // with no rule at all has the constructor `none`, which nothing handles.
+  if (!d_emittedRules.empty()
+      && std::includes(handled.begin(),
+                       handled.end(),
+                       d_emittedRules.begin(),
+                       d_emittedRules.end()))
+  {
+    const std::string all = cases.str();
+    return all.substr(0, all.find_last_not_of('\n') + 1);
+  }
+  cases << std::endl
+        << "  -- Every rule unsupported by "
+        << (isPop ? "`step_pop`" : "plain `step`")
+        << " reduces definitionally to `Stuck`." << std::endl
+        << "  | _ =>" << std::endl
+        << "      exact False.elim (hProg rfl)";
+  return cases.str();
 }
 
 void LeanMetaReduce::finalizeLemmas()
 {
+  std::stringstream includes;
+  for (const std::string& r : d_lemmaRules)
+  {
+    std::string fileName = r;
+    fileName[0] = static_cast<char>(
+        std::toupper(static_cast<unsigned char>(fileName[0])));
+    includes << "import $EO_CALC$.Proofs.Rules." << fileName << std::endl;
+    const std::string resource =
+        d_popRules.count(r) != 0 ? "plugins/lean_meta/lean_meta_rule_pop.lean"
+                                 : "plugins/lean_meta/lean_meta_rule.lean";
+    const std::string outPathRule = emitResourceFile(
+        resource,
+        "plugins/lean_meta/rules/lean_meta_rule_" + r + "_gen.lean",
+        {{"$EO_RULE$", r}},
+        true);
+    Trace("lean-meta") << "Write lean-defs rule " << outPathRule << std::endl;
+  }
   const std::string outPath = emitResourceFile(
       "plugins/lean_meta/lean_meta_rule_lemmas.lean",
       "plugins/lean_meta/lean_meta_rule_lemmas_gen.lean",
-      {{"$EO_RULE_LEMMA_INCLUDE$", d_rlInclude.str()},
-       {"$EO_RULE_LEMMA_STEP_CASES$", d_rlIncludeStep.str()},
-       {"$EO_RULE_LEMMA_STEP_POP_CASES$", d_rlIncludeStepPop.str()}});
+      {{"$EO_RULE_LEMMA_INCLUDE$", includes.str()},
+       {"$EO_RULE_LEMMA_STEP_CASES$", printRuleCases(false)},
+       {"$EO_RULE_LEMMA_STEP_POP_CASES$", printRuleCases(true)}});
   Trace("lean-meta") << "Write lean-defs " << outPath << std::endl;
+}
+
+std::string LeanMetaReduce::printContents() const
+{
+  auto list = [](const std::vector<std::string>& names) {
+    std::ostringstream o;
+    o << "[";
+    for (size_t i = 0; i < names.size(); i++)
+    {
+      o << (i == 0 ? "" : ", ") << jsonString(names[i]);
+    }
+    o << "]";
+    return o.str();
+  };
+  auto constructorsOf = [&](const std::string& type) {
+    std::vector<std::string> names;
+    for (const EmbedCtor& c : d_embedCtors)
+    {
+      if (c.type == type)
+      {
+        names.push_back(c.cname);
+      }
+    }
+    return list(names);
+  };
+  std::map<size_t, std::vector<std::string>> ops;
+  for (const EmbedCtor& c : d_embedCtors)
+  {
+    if (c.userOp)
+    {
+      ops[c.indices].push_back(c.cname);
+    }
+  }
+  std::vector<std::string> step, pop;
+  for (const std::string& r : d_lemmaRules)
+  {
+    (d_popRules.count(r) != 0 ? pop : step).push_back(r);
+  }
+  std::ostringstream o;
+  o << "{\n  \"version\": 1,\n  \"excluded_features\": "
+    << list({s_excludedFeatures.begin(), s_excludedFeatures.end()})
+    << ",\n  \"types\": " << constructorsOf("SmtType")
+    << ",\n  \"values\": " << constructorsOf("SmtValue")
+    << ",\n  \"operators\": {";
+  for (std::map<size_t, std::vector<std::string>>::const_iterator it =
+           ops.begin();
+       it != ops.end();
+       ++it)
+  {
+    o << (it == ops.begin() ? "" : ",") << "\n    \"" << it->first
+      << "\": " << list(it->second);
+  }
+  o << (ops.empty() ? "" : "\n  ") << "},\n  \"step_rules\": " << list(step)
+    << ",\n  \"step_pop_rules\": " << list(pop)
+    << ",\n  \"premise_list_operators\": "
+    << list({d_premiseListOps.begin(), d_premiseListOps.end()}) << "\n}\n";
+  return o.str();
 }
 
 void LeanMetaReduce::finalize()
@@ -2632,12 +2789,14 @@ void LeanMetaReduce::finalize()
   finalizeChecker();
   finalizeSmtModel();
   finalizeSpec();
+  readRuleCases();
   finalizeLemmas();
+  writeTable("plugins/lean_meta/lean_meta_contents_gen.json", printContents());
 }
 
 void LeanMetaReduce::printStepCase(std::ostream& out,
                                    const std::string& prule,
-                                   bool isPop)
+                                   bool isPop) const
 {
   std::stringstream thmName;
   thmName << (isPop ? "" : "exact ") << "cmd_step_" << (isPop ? "pop_" : "")
@@ -2665,14 +2824,6 @@ void LeanMetaReduce::printStepCase(std::ostream& out,
     out << "          (by simpa using hCmdTrans) hPremisesBool hResultTy"
         << std::endl;
   }
-  std::stringstream ss;
-  ss << "plugins/lean_meta/rules/lean_meta_rule_" << prule << "_gen.lean";
-  const std::string resource = isPop
-                                   ? "plugins/lean_meta/lean_meta_rule_pop.lean"
-                                   : "plugins/lean_meta/lean_meta_rule.lean";
-  const std::string outPath =
-      emitResourceFile(resource, ss.str(), {{"$EO_RULE$", prule}}, true);
-  Trace("lean-meta") << "Write lean-defs rule " << outPath << std::endl;
   //  | contra =>
   //      exact cmd_step_facts_of_rule_properties M s premises hs <|
   //        cmd_step_contra_properties M hM s args premises
@@ -2742,19 +2893,7 @@ bool LeanMetaReduce::echo(const std::string& msg)
                    << "; expected $eo_prog_<rule>";
       }
       std::string prule = progName.substr(progPrefix.size());
-      std::string fileName = prule;
-      fileName[0] = static_cast<char>(
-          std::toupper(static_cast<unsigned char>(fileName[0])));
-      d_rlInclude << "import $EO_CALC$.Proofs.Rules." << fileName << std::endl;
-      // TODO: don't hardcode this
-      if (prule == "scope")
-      {
-        printStepCase(d_rlIncludeStepPop, prule, true);
-      }
-      else
-      {
-        printStepCase(d_rlIncludeStep, prule, false);
-      }
+      d_lemmaRules.push_back(prule);
     }
     else
     {
