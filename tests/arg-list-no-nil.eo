@@ -1,0 +1,27 @@
+; The operator given to :arg-list is not required to have a nil terminator. A
+; single argument that is marked :list is taken as the list itself.
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const cons (-> Int Int Int) :right-assoc)
+(declare-const pair (-> Int Int Int))
+(declare-const f (-> Int Bool) :arg-list cons)
+(declare-const g (-> Int Bool) :arg-list pair)
+
+(declare-rule is-true ((x Bool))
+  :args (x)
+  :requires ((x true))
+  :conclusion true
+)
+
+(program $f-list ((xs Int :list))
+  :signature (Int) Bool
+  ((($f-list xs) (f xs)))
+)
+(program $g-list ((xs Int :list))
+  :signature (Int) Bool
+  ((($g-list xs) (g xs)))
+)
+(step @f1 true :rule is-true :args ((eo::is_eq ($f-list 5) (_ f 5))))
+(step @f2 true :rule is-true :args ((eo::is_eq (f 1 2 3) (_ f (cons 1 2 3)))))
+(step @g1 true :rule is-true :args ((eo::is_eq ($g-list 5) (_ g 5))))
+(step @g2 true :rule is-true :args ((eo::is_eq (g 1 2) (_ g (pair 1 2)))))

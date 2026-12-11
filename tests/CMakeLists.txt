@@ -201,6 +201,7 @@ set(ethos_test_file_list
     premise-list-overload-after.eo
     binder-non-singleton.eo
     arg-list-non-singleton.eo
+    arg-list-no-nil.eo
     overload-reuse-step-name.eo
     code-point-oob.eo
     max-code-point-default.eo
@@ -340,6 +341,8 @@ ethos_fail_test(overload-binder-fail.eo
                 "Expected an operator that is not overloaded for :binder")
 ethos_fail_test(overload-let-binder-fail.eo
                 "Expected an operator that is not overloaded for :let-binder")
+ethos_fail_test(premise-list-non-formula-fail.eo
+                "Expected an operator that takes formulas as its elements for")
 ethos_fail_test(premise-list-non-ground-nil-fail.eo
                 "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(concat-width-limit-fail.eo

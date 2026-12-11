@@ -1382,12 +1382,23 @@ Expr State::mkApplyAttr(AppInfo* ai,
     case Attr::ARG_LIST:
     {
       Assert(!consTerm.isNull());
-      std::vector<Expr> args;
-      for (size_t i = 1; i < nchild; i++)
+      Expr argList;
+      // If there is only one argument, and it was marked :list, then it is
+      // the list itself. Note that mkList ensures this only for operators with
+      // a nil terminator, which is not required for :arg-list.
+      if (nchild == 2 && getAttributeKind(vchildren[1]) == Attr::LIST)
       {
-        args.emplace_back(vchildren[i]);
+        argList = Expr(vchildren[1]);
       }
-      Expr argList = mkList(consTerm, args);
+      else
+      {
+        std::vector<Expr> args;
+        for (size_t i = 1; i < nchild; i++)
+        {
+          args.emplace_back(vchildren[i]);
+        }
+        argList = mkList(consTerm, args);
+      }
       return Expr(
           mkExprInternal(Kind::APPLY, {vchildren[0], argList.getValue()}));
     }

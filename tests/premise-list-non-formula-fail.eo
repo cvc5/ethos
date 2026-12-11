@@ -1,0 +1,9 @@
+; The operator of a premise list must take formulas as its elements.
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const plus (-> Int Int Int) :right-assoc-nil 0)
+
+(declare-rule r ((F Int))
+  :premise-list F plus
+  :conclusion true
+)

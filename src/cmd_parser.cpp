@@ -471,7 +471,14 @@ bool CmdParser::parseNextCommand()
           d_lex.parseError(ss.str());
         }
         Expr pl = d_state.mkList(plCons, {d_state.mkTrue()});
-        d_eparser.typeCheck(pl);
+        if (d_state.getTypeChecker().getType(pl).isNull())
+        {
+          std::stringstream ss;
+          ss << "Expected an operator that takes formulas as its elements for "
+                ":premise-list, got "
+             << plCons;
+          d_lex.parseError(ss.str());
+        }
         // pattern is the single premise
         premises.push_back(pat);
         keyword = d_eparser.parseKeyword();
