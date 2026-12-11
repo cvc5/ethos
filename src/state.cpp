@@ -534,19 +534,10 @@ void State::markDeleted(ExprValue* e)
         d_litStrMap.erase(it);
       }
         break;
-      default:
-      {
-        if (isSymbol(k))
-        {
-          std::map<const ExprValue*, AppInfo>::const_iterator it = d_appData.find(e);
-          if (it != d_appData.end())
-          {
-            d_appData.erase(it);
-          }
-        }
-      }
-      break;
+      default: break;
     }
+    // Any term may have attribute information, not only symbols, e.g. the proof
+    // of a step whose name is reused is marked as overloaded.
     d_appData.erase(e);
     std::map<const ExprValue*, size_t>::const_iterator ith = d_hashMap.find(e);
     if (ith != d_hashMap.end())
