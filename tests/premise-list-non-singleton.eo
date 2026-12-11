@@ -1,0 +1,38 @@
+; The premises of a rule with :premise-list are always a list, also if the
+; operator is marked :right-assoc-non-singleton-nil.
+(declare-const and (-> Bool Bool Bool) :right-assoc-non-singleton-nil true)
+
+(declare-rule and-intro ((F Bool))
+  :premise-list F and
+  :conclusion F
+)
+
+(declare-rule and-intro-elim ((F Bool))
+  :premise-list F and
+  :conclusion (eo::list_singleton_elim and F)
+)
+
+(declare-rule first ((F Bool) (Fs Bool :list))
+  :premise-list (_ and F Fs) and
+  :conclusion F
+)
+
+(declare-const a Bool)
+(declare-const b Bool)
+
+(assume @p0 a)
+(assume @p1 b)
+(assume @p2 (and a b))
+
+(step @s0 true :rule and-intro :premises ())
+(step @s1 (_ and a true) :rule and-intro :premises (@p0))
+(step @s2 (and a b) :rule and-intro :premises (@p0 @p1))
+
+(step @s3 a :rule and-intro-elim :premises (@p0))
+(step @s4 (and a b) :rule and-intro-elim :premises (@p0 @p1))
+
+; a single premise that is itself a conjunction is one premise
+(step @s5 (_ and (and a b) true) :rule and-intro :premises (@p2))
+(step @s6 (and a b) :rule first :premises (@p2))
+(step @s7 a :rule first :premises (@p0))
+(step @s8 a :rule first :premises (@p0 @p1))

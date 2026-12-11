@@ -195,6 +195,9 @@ set(ethos_test_file_list
     further-notes-attr.eo
     list-non-singleton.eo
     list-non-singleton-left.eo
+    premise-list-non-singleton.eo
+    premise-list-non-singleton-left.eo
+    premise-list-param-op.eo
     code-point-oob.eo
     max-code-point-default.eo
     homogeneous-list-ops.eo
@@ -315,6 +318,12 @@ ethos_fail_test(as-return-non-ground-fail.eo
                 "Expected a ground type for as")
 ethos_fail_test(datatypes-duplicate-name-fail.eo
                 "Datatype D is declared more than once")
+ethos_fail_test(premise-list-non-singleton-fail.eo
+                "A step of rule first failed to check")
+ethos_fail_test(premise-list-no-nil-fail.eo
+                "Expected an n-ary operator with a ground nil terminator for")
+ethos_fail_test(premise-list-non-ground-nil-fail.eo
+                "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(concat-width-limit-fail.eo
                 "eo::concat of binaries whose widths add up to 4294967296")
 ethos_fail_test(parser-overflow-declare-sort.eo

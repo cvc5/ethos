@@ -1739,28 +1739,16 @@ bool State::notifyStep(const std::string& name,
         }
         achildren.push_back(e[0]);
       }
-      // TODO: do not special case this?
-      Expr ap;
-      if (achildren.size()==1)
+      // the (ground) nil terminator if applied to empty list
+      Expr ap = getAttributeTerm(plCons.getValue());
+      Attr ck = getAttributeKind(plCons.getValue());
+      if (achildren.size() == 2
+          && (ck == Attr::RIGHT_ASSOC_NS_NIL || ck == Attr::LEFT_ASSOC_NS_NIL))
       {
-        // the nil terminator if applied to empty list
-        AppInfo* aic = getAppInfo(plCons.getValue());
-        Attr ck = aic->d_attrCons;
-        if (isListNilAttr(ck))
-        {
-          ap = aic->d_attrConsTerm;
-        }
-        else
-        {
-          if (err)
-          {
-            (*err) << "Premise list constructor " << plCons
-                   << " has no nil element" << std::endl;
-          }
-          return false;
-        }
+        // a list of one premise, since (f F1) is F1 if f is non-singleton
+        ap = mkExpr(Kind::EVAL_CONS, {plCons, achildren[1], ap});
       }
-      else
+      else if (achildren.size() > 1)
       {
         ap = mkExpr(Kind::APPLY, achildren);
       }

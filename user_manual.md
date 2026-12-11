@@ -1672,7 +1672,13 @@ When applying this rule, the formulas proven to this rule (say `F1 ... Fn`) will
 In particular, in this case `F` is bound to `(and F1 ... Fn)`.
 The conclusion of the rule returns `F` itself.
 
-Note that the functions provided as the second argument of `:premise-list` should be operators that are marked to accept arbitrarily many arguments, e.g. with `:right-assoc`, `:left-assoc`, `:right-assoc-nil`, `:left-assoc-nil`, or `:chainable`.
+The operator given as the second argument of `:premise-list` must have a ground nil terminator, that is, it must be marked `:right-assoc-nil`, `:left-assoc-nil`, `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, where the given terminator has no free parameters. Otherwise, the declaration of the rule is an error.
+
+The premises are always given as a list, including when there are fewer than two of them.
+In the example above, `F` is bound to `true` if no premises are provided, and to `(_ and F1 true)` if one is.
+This is also the case if `and` is marked `:right-assoc-non-singleton-nil` (resp. `:left-assoc-non-singleton-nil`), that is, a single premise is *not* collapsed to `F1`.
+A rule whose conclusion should be `F1` in this case can use `(eo::list_singleton_elim and F)`.
+Similarly, if `and` is marked `:right-assoc-non-singleton-nil`, then a pattern that matches the first premise and the list of the others should be written `(_ and F1 Fs)`, where `Fs` is marked `:list`, since `(and F1 Fs)` is an application of `eo::list_singleton_elim`.
 
 <a name="proofs"></a>
 
