@@ -130,7 +130,6 @@ Results and the files between stages are written to `tools/eoc/out/`, or to
 vc/final-<input>-<rule>.smt2       verification conditions
 sygus/final-<input>-<rule>.sy      SyGuS queries
 lean/                              Lean, see below
-lean-contents.json                 what that Lean has, see below
 rust/                              a Rust crate
 desugar.eo, eo.eo                  the output of desugar, with --natives=eo the second
 trim_defs/trim_gen.eo              the output of trim-defs
@@ -169,17 +168,6 @@ run of the driver does not build the Lean.
 With `--all`, the Lean has every symbol and rule of the signature, and those
 builtins and helper programs that some rule uses. With some rules named, it has
 only what they need.
-
-`lean-contents.json` says what that came to, for whoever installs the Lean:
-
-| Key | Value |
-| --- | --- |
-| `version` | `1` |
-| `excluded_features` | the [features](#what-a-calculus-goes-without) that are left out, e.g. `["datatypes"]` |
-| `types`, `values` | the constructors of `SmtType` and of `SmtValue` |
-| `operators` | the symbols of the calculus, by the number of indices they take; a number that no symbol takes is not there |
-| `step_rules`, `step_pop_rules` | the rules, the second being those that discharge an assumption |
-| `premise_list_operators` | what some rule gathers its premises with, by `:premise-list` |
 
 ## Describing a calculus
 

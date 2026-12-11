@@ -285,12 +285,9 @@ class LeanMetaReduce : public MetaReducePlugin
   std::string printRuleCases(bool isPop) const;
   /**
    * Read off the checker which rules discharge an assumption, i.e. have a case
-   * in $eo_cmd_step_pop_proven, and what the premises of a rule are gathered
-   * with.
+   * in $eo_cmd_step_pop_proven.
    */
-  void readRuleCases();
-  /** Write text to path, relative to the output root. */
-  static void writeTable(const std::string& path, const std::string& text);
+  void readPopRules();
   /** Return true if c can be printed as an atomic Eunoia term. */
   bool isAtomicEo(const Expr& c, const std::string& cname, size_t& uarity);
   /** Return true if c can be printed as an atomic SMT term. */
@@ -347,8 +344,6 @@ class LeanMetaReduce : public MetaReducePlugin
     std::string type;
     std::vector<std::string> fields;
     bool userOp = false;
-    /** How many indices a user operator takes. */
-    size_t indices = 0;
     std::string unsupported;
   };
   std::vector<EmbedCtor> d_embedCtors;
@@ -371,23 +366,6 @@ class LeanMetaReduce : public MetaReducePlugin
    * runtime) relates its store to this Lean with it.
    */
   std::string printEmbeddingTable() const;
-  /**
-   * What the generated Lean has, as JSON, for whoever installs it
-   * (lean_meta_contents_gen.json, published as lean-contents.json, version 1):
-   *
-   *   {"version": 1, "excluded_features": ["datatypes"],
-   *     "types": ["None", "Bool", ...], "values": ["NotValue", ...],
-   *     "operators": {"0": ["and", ...], "1": ["extract", ...]},
-   *     "step_rules": ["contra", ...], "step_pop_rules": ["scope"],
-   *     "premise_list_operators": ["and"]}
-   *
-   * `types` and `values` are the constructors of SmtType and SmtValue, and
-   * `operators` those of UserOp, UserOp1, ..., by the number of indices. Each
-   * rule is of one of the two kinds of step; those of the second discharge an
-   * assumption. The last are the operators that some rule gathers its premises
-   * with.
-   */
-  std::string printContents() const;
   /** The programs as they were defined, in order, for printCaseDefs. */
   std::vector<std::pair<Expr, Expr>> d_rawProgs;
   /** Whether any generated definitions have been seen. */
@@ -469,10 +447,8 @@ class LeanMetaReduce : public MetaReducePlugin
   std::stringstream d_ruleDt;
   /** The rules to write a lemma for, in order. */
   std::vector<std::string> d_lemmaRules;
-  /** The rules that discharge an assumption, see readRuleCases. */
+  /** The rules that discharge an assumption, see readPopRules. */
   std::set<std::string> d_popRules;
-  /** What some rule gathers its premises with, see readRuleCases. */
-  std::set<std::string> d_premiseListOps;
   /** List of program definitions */
   std::vector<Expr> d_progDefs;
   /** Map from each program symbol to its definition. */

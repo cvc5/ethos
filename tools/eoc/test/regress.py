@@ -49,7 +49,6 @@ of what was written, see undefined and ill_formed.
 
 import argparse
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -407,36 +406,6 @@ def ill_formed(out_dir):
   return bad
 
 
-def miscounted(out_dir):
-  """Where lean-contents.json does not say what the Lean beside it has."""
-  bad = []
-  for path, _dirs, _files in os.walk(out_dir):
-    if os.path.basename(path) != 'lean':
-      continue
-    text = lean_text(path)
-    found = constructors(text)
-    ops = {m[1] or '0': re.findall(r'(?m)^  \| (\S+) : UserOp', m[2])
-           for m in re.finditer(r'(?ms)^inductive UserOp(\d*) .*?where\n'
-                                r'(.*?)^\s*$', text)}
-    pops = re.search(r'(?ms)^def __eo_cmd_step_pop_proven .*?^$', text)[0]
-    want = {
-        'types': found['SmtType'],
-        'values': found['SmtValue'],
-        'operators': {n: cs for n, cs in ops.items() if cs != ['None']},
-        'step_pop_rules': re.findall(r'CRule\.(\w+)', pops),
-        'excluded_features':
-            [] if 'SmtDatatype' in found else ['datatypes'],
-        'premise_list_operators': sorted(set(re.findall(
-            r'__eo_mk_premise_list \(Term\.UOp UserOp\.(\w+)\)', text)))}
-    contents = os.path.join(os.path.dirname(path), 'lean-contents.json')
-    with open(contents, encoding='utf-8') as fh:
-      said = json.load(fh)
-    bad.extend((contents, 'says %s is %s, where the Lean has %s'
-                % (key, said[key], cs))
-               for key, cs in want.items() if said[key] != cs)
-  return bad
-
-
 def unreached(out_dir):
   """Where a whole signature has other types or values than REACHED says, or
   other definitions than UNCALLED and TRIMMED do."""
@@ -564,7 +533,7 @@ def main():
     missing = [(os.path.relpath(p, out_dir), n) for p, n in undefined(out_dir)]
     extra = unreached(out_dir)
     extra += ['%s %s' % (os.path.relpath(p, out_dir), what)
-              for p, what in ill_formed(out_dir) + miscounted(out_dir)]
+              for p, what in ill_formed(out_dir)]
   finally:
     if not keep:
       subprocess.run(['rm', '-rf', out_dir], check=False)

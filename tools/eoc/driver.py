@@ -69,12 +69,6 @@ LEAN_OUTPUTS: tuple[tuple[str, str], ...] = (
     ("lean_meta/lean_meta_rule_lemmas_gen.lean", "Proofs/RuleLemmas.lean"),
 )
 
-# What the lean subcommand says of the Lean it wrote, beside it rather than in it
-# since installing is a copy of the tree: the types and values it has, the
-# operators by their number of indices, the rules of each kind of step, and the
-# features it goes without. See LeanMetaReduce::printContents.
-LEAN_CONTENTS = ("lean_meta/lean_meta_contents_gen.json", "lean-contents.json")
-
 DECLARE_RULE_RE = re.compile(r"^\(declare-rule\s+([^\s(]+)")
 INCLUDE_RE = re.compile(r'^\(include\s+"([^"]+)"\s*\)')
 # What the head of a signature written in the deep embedding says to a stage,
@@ -872,8 +866,6 @@ class Pipeline:
             shutil.copyfile(self.plugin_generated(source), published)
         self.publish_generated_lean_rule_outputs(out_lean)
         self.materialize_lean_calc(out_lean, calc_name)
-        source, name = LEAN_CONTENTS
-        shutil.copyfile(self.plugin_generated(source), self.final_out_dir / name)
         return out_lean
 
     def parse_file(self, filename: Path) -> None:

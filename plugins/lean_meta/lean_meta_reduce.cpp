@@ -1447,7 +1447,6 @@ void LeanMetaReduce::recordEmbedCtor(const Expr& e,
   if (tk == MetaKind::EUNOIA && isAtomicEo(c, cnamek, uarity))
   {
     rec.userOp = true;
-    rec.indices = uarity;
     rec.type = "UserOp";
     if (uarity > 0)
     {
@@ -2538,17 +2537,6 @@ void LeanMetaReduce::finalizeSmtModel()
   Trace("lean-meta") << "Write lean-defs " << outPath << std::endl;
 }
 
-void LeanMetaReduce::writeTable(const std::string& path,
-                                const std::string& text)
-{
-  const std::string outPath = getOutputPath(path);
-  std::ofstream out(outPath);
-  if (!out || !(out << text))
-  {
-    EO_FATAL() << "lean-meta: cannot write " << outPath;
-  }
-}
-
 void LeanMetaReduce::finalizeSpec()
 {
   // Lean does not parse a `mutual` with nothing in it, which is what a calculus
@@ -2581,43 +2569,34 @@ void LeanMetaReduce::finalizeSpec()
                    {{"$LEAN_CASE_DEFS$", d_caseDefs.str()}});
   // the constructors of the embedding, as data for a consumer that relates
   // a backend's representation of the checker's values to this Lean
-  writeTable("plugins/lean_meta/lean_meta_embedding_gen.json",
-             printEmbeddingTable());
+  std::string tablePath =
+      getOutputPath("plugins/lean_meta/lean_meta_embedding_gen.json");
+  std::ofstream table(tablePath);
+  if (!table || !(table << printEmbeddingTable()))
+  {
+    EO_FATAL() << "lean-meta: cannot write " << tablePath;
+  }
 }
 
-void LeanMetaReduce::readRuleCases()
+void LeanMetaReduce::readPopRules()
 {
   const std::string rulePrefix = "$emb_r.";
   for (const std::pair<Expr, Expr>& p : d_rawProgs)
   {
-    const std::string name = getName(p.first);
-    const bool isPop = name == "$eo_cmd_step_pop_proven";
-    if (!isPop && name != "$eo_cmd_step_proven")
+    if (getName(p.first) != "$eo_cmd_step_pop_proven")
     {
       continue;
     }
     for (size_t i = 0, ncases = p.second.getNumChildren(); i < ncases; i++)
     {
-      // ($eo_cmd_step[_pop]_proven S <rule> ...), the last case of which is of
+      // ($eo_cmd_step_pop_proven S <rule> ...), the last case of which is of
       // any rule
       const std::string rule = getName(p.second[i][0][2]);
       if (rule.compare(0, rulePrefix.size(), rulePrefix) != 0)
       {
         continue;
       }
-      if (isPop)
-      {
-        d_popRules.insert(cleanSmtId(rule.substr(rulePrefix.size())));
-      }
-      for (const Expr& a : getSubtermsKind(Kind::APPLY, p.second[i][1]))
-      {
-        std::string op;
-        if (getName(a[0]) == "$eo_mk_premise_list")
-        {
-          getMetaKind(d_state, a[1], op);
-          d_premiseListOps.insert(cleanSmtId(op));
-        }
-      }
+      d_popRules.insert(cleanSmtId(rule.substr(rulePrefix.size())));
     }
   }
 }
@@ -2682,63 +2661,6 @@ void LeanMetaReduce::finalizeLemmas()
   Trace("lean-meta") << "Write lean-defs " << outPath << std::endl;
 }
 
-std::string LeanMetaReduce::printContents() const
-{
-  auto list = [](const std::vector<std::string>& names) {
-    std::ostringstream o;
-    o << "[";
-    for (size_t i = 0; i < names.size(); i++)
-    {
-      o << (i == 0 ? "" : ", ") << jsonString(names[i]);
-    }
-    o << "]";
-    return o.str();
-  };
-  auto constructorsOf = [&](const std::string& type) {
-    std::vector<std::string> names;
-    for (const EmbedCtor& c : d_embedCtors)
-    {
-      if (c.type == type)
-      {
-        names.push_back(c.cname);
-      }
-    }
-    return list(names);
-  };
-  std::map<size_t, std::vector<std::string>> ops;
-  for (const EmbedCtor& c : d_embedCtors)
-  {
-    if (c.userOp)
-    {
-      ops[c.indices].push_back(c.cname);
-    }
-  }
-  std::vector<std::string> step, pop;
-  for (const std::string& r : d_lemmaRules)
-  {
-    (d_popRules.count(r) != 0 ? pop : step).push_back(r);
-  }
-  std::ostringstream o;
-  o << "{\n  \"version\": 1,\n  \"excluded_features\": "
-    << list({s_excludedFeatures.begin(), s_excludedFeatures.end()})
-    << ",\n  \"types\": " << constructorsOf("SmtType")
-    << ",\n  \"values\": " << constructorsOf("SmtValue")
-    << ",\n  \"operators\": {";
-  for (std::map<size_t, std::vector<std::string>>::const_iterator it =
-           ops.begin();
-       it != ops.end();
-       ++it)
-  {
-    o << (it == ops.begin() ? "" : ",") << "\n    \"" << it->first
-      << "\": " << list(it->second);
-  }
-  o << (ops.empty() ? "" : "\n  ") << "},\n  \"step_rules\": " << list(step)
-    << ",\n  \"step_pop_rules\": " << list(pop)
-    << ",\n  \"premise_list_operators\": "
-    << list({d_premiseListOps.begin(), d_premiseListOps.end()}) << "\n}\n";
-  return o.str();
-}
-
 void LeanMetaReduce::finalize()
 {
   finalizePrograms();
@@ -2789,9 +2711,8 @@ void LeanMetaReduce::finalize()
   finalizeChecker();
   finalizeSmtModel();
   finalizeSpec();
-  readRuleCases();
+  readPopRules();
   finalizeLemmas();
-  writeTable("plugins/lean_meta/lean_meta_contents_gen.json", printContents());
 }
 
 void LeanMetaReduce::printStepCase(std::ostream& out,
