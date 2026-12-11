@@ -1681,8 +1681,6 @@ If the operator is overloaded, then the overload that was declared last is used,
 The premises are always given as a list, including when there are fewer than two of them.
 In the example above, `F` is bound to `true` if no premises are provided, and to `(_ and F1 true)` if one is.
 This is also the case if `and` is marked `:right-assoc-non-singleton-nil` (resp. `:left-assoc-non-singleton-nil`), that is, a single premise is *not* collapsed to `F1`.
-A rule whose conclusion should be `F1` in this case can use `(eo::list_singleton_elim and F)`.
-Similarly, if `and` is marked `:right-assoc-non-singleton-nil`, then a pattern that matches the first premise and the list of the others should be written `(_ and F1 Fs)`, where `Fs` is marked `:list`, since `(and F1 Fs)` is an application of `eo::list_singleton_elim`.
 
 <a name="proofs"></a>
 
