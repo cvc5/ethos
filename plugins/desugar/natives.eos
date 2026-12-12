@@ -34,8 +34,12 @@
 ;; entry of plugins/lean_meta/lean.eos or plugins/smt_meta/smt-vc.eos is named
 ;; after this one; a native neither layer implements is one both backends have
 ;; of their own. It comes out under a different spelling in each place it
-;; reaches; the table is under "What one native is called" in
-;; tools/eoc/README.md.
+;; reaches, see LAYERS in tools/eoc/compiler/sem_compile.py. For zplus:
+;;
+;;   - $native_zplus in desugared Eunoia and in what eo-meta writes;
+;;   - zplus, or what :op says, in lean.eos, smt-vc.eos and generated SMT-LIB;
+;;   - native_zplus in generated Lean, where a definition that a block has only
+;;     for itself is impl_native_ instead.
 ;;
 ;; Two kinds of native cannot be named after what they forward to, and those are
 ;; what :op is for:

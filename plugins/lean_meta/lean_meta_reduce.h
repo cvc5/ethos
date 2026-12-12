@@ -273,8 +273,21 @@ class LeanMetaReduce : public MetaReducePlugin
    * the module now being written names it, see NativeLayer::use.
    */
   std::string getEmbedName(const Expr& oApp, MetaKind ctx = MetaKind::EUNOIA);
-  /** Print one checker step include case. */
-  void printStepCase(std::ostream& out, const std::string& str, bool isPop);
+  /** Print the case of the rule str in the dispatcher of its kind of step. */
+  void printStepCase(std::ostream& out,
+                     const std::string& str,
+                     bool isPop) const;
+  /**
+   * The cases of the dispatcher over the rules that discharge an assumption,
+   * if isPop is true, or over the others. They are followed by one for every
+   * rule that is not among them, unless they are all the rules there are.
+   */
+  std::string printRuleCases(bool isPop) const;
+  /**
+   * Read off the checker which rules discharge an assumption, i.e. have a case
+   * in $eo_cmd_step_pop_proven.
+   */
+  void readPopRules();
   /** Return true if c can be printed as an atomic Eunoia term. */
   bool isAtomicEo(const Expr& c, const std::string& cname, size_t& uarity);
   /** Return true if c can be printed as an atomic SMT term. */
@@ -432,12 +445,10 @@ class LeanMetaReduce : public MetaReducePlugin
   std::stringstream d_cmdDt;
   /** Checker rule datatype cases. */
   std::stringstream d_ruleDt;
-  /** Rule include cases. */
-  std::stringstream d_rlInclude;
-  /** Checker step include cases. */
-  std::stringstream d_rlIncludeStep;
-  /** Checker step-pop include cases. */
-  std::stringstream d_rlIncludeStepPop;
+  /** The rules to write a lemma for, in order. */
+  std::vector<std::string> d_lemmaRules;
+  /** The rules that discharge an assumption, see readPopRules. */
+  std::set<std::string> d_popRules;
   /** List of program definitions */
   std::vector<Expr> d_progDefs;
   /** Map from each program symbol to its definition. */

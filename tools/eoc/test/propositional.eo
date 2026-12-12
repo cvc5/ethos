@@ -12,3 +12,9 @@
   :premises (F (not F))
   :conclusion false
 )
+; Discharges an assumption. What says so is :assumption and not its name.
+(declare-rule discharge ((F Bool) (G Bool))
+  :assumption F
+  :premises (G)
+  :conclusion (or (not F) G)
+)

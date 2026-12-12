@@ -39,10 +39,9 @@ by
   have hPremisesBool : AllHaveBoolType (premiseTermList s premises) :=
     premiseTermList_has_bool_type s premises hsTy hsTrans
   cases r with
+-- $ The case of each rule the dispatcher handles, and one for the rest of them
+-- $ if there are any, see LeanMetaReduce::printRuleCases.
 $EO_RULE_LEMMA_STEP_CASES$
-  -- Every rule unsupported by plain `step` reduces definitionally to `Stuck`.
-  | _ =>
-      exact False.elim (hProg rfl)
 
 /-
 Central expansion point for `step_pop` rules.
@@ -79,7 +78,6 @@ by
   have hPremisesTy : AllTypeofBool (premiseTermList root premises) :=
     premiseTermList_has_typeof_bool root premises hsRootTy
   cases r with
+-- $ The case of each rule the dispatcher handles, and one for the rest of them
+-- $ if there are any, see LeanMetaReduce::printRuleCases.
 $EO_RULE_LEMMA_STEP_POP_CASES$
-  -- Every rule unsupported by `step_pop` reduces definitionally to `Stuck`.
-  | _ =>
-      exact False.elim (hProg rfl)

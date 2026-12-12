@@ -22,10 +22,8 @@ noncomputable section
 
 $LEAN_EO_IS_OBJ_SIMPLE_DEFS$
 
-mutual
-
+-- $ A `mutual` block of its own, where there is a definition to put in one: a
+-- $ calculus without datatypes has none, and Lean does not parse an empty block.
 $LEAN_EO_IS_OBJ_DEFS$
-
-end
 
 end

@@ -13,7 +13,7 @@ A model compilation takes an Eunoia signature and an explicit `--semantics`
 file. `--smt-semantics` selects the target semantics; the default is
 `tools/eoc/semantics/smt.eos`, which holds SMT-LIB and nothing a particular
 calculus adds to it. Input paths resolve against the invoking shell's
-working directory. There is no `EOC_SEMANTICS` environment variable.
+working directory.
 
 The input must provide a meaning for each symbol that reaches the model stage,
 apart from the stage's internal symbols. Unsupported symbols, methods and
@@ -27,11 +27,11 @@ Neither establishes that a case models SMT-LIB correctly. The feedback loop is:
 
 ```text
 .eos -> sem_compile.py -> desugar -> trim-defs/model-smt
-     -> smt-meta/lean-meta -> cvc5/Lean
+     -> smt-meta/lean-meta/rust-meta -> cvc5/Lean/Rust
 ```
 
 The driver uses cvc5 for syntax checks of SMT-LIB and SyGuS output. It does not
-build the generated Lean package. A successful compilation is not a proof of
+build the generated Lean or Rust. A successful compilation is not a proof of
 soundness; the chosen model, translation and discharged obligations determine
 what a result establishes.
 
@@ -76,7 +76,9 @@ one, and a calculus may exclude it, see
 plugins read the marks, see `selectFeatures` in
 [`utils.h`](../../../plugins/utils.h), and no semantics file has any: what one
 says of a feature is taken by need, and `ModelSmt::loadDefs` refuses a calculus
-whose semantics still needs it. The head of each generated file records what the
+whose semantics still needs it. An entry over the feature that says `:keep` is
+not kept, see `DefsFile::forgetKeepOf`, so a semantics need not be written for
+calculi that have the feature or for ones that do not. The head of each generated file records what the
 sets exclude, and the driver passes that to every stage with `--without=`. A new
 feature is an entry of `FEATURES` and the marks; a stage asks `hasFeature` only
 where its C++ names something of one.
