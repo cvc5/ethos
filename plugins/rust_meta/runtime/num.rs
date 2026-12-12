@@ -8,7 +8,8 @@
 //! and the proofs of pathos are about what they write. It is written for
 //! that rather than for speed: recursion over linked lists of limbs,
 //! schoolbook multiplication, division bit by bit (by a single limb, with
-//! the machine's division), Euclid's gcd. The text of numbers (parsing,
+//! the machine's division), Euclid's gcd; with the machine's division and
+//! gcd on limbs when the numbers are less than `2^32`. The text of numbers (parsing,
 //! printing) is in `numtext.rs`, which is not translated.
 //!
 //! # Representation
@@ -282,9 +283,64 @@ fn nat_divmod_long(a: &Limbs, b: &Limbs) -> (Limbs, Limbs) {
     }
 }
 
+/// `a` when it is less than `2^32`, with no allocation.
+fn nat_small(a: &Limbs) -> Option<u32> {
+    match a {
+        Limbs::Nil => Some(0),
+        Limbs::Cons(d, rest) => {
+            if nat_is_zero(rest) {
+                Some(*d)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The list of the limb `d`, without zero limbs.
+fn limb_list(d: u32) -> Limbs {
+    if d == 0 {
+        Limbs::Nil
+    } else {
+        cons(d, Limbs::Nil)
+    }
+}
+
+/// The greatest common divisor of two limbs, by Euclid's algorithm.
+fn limb_gcd(x: u32, y: u32) -> u32 {
+    if y == 0 {
+        x
+    } else {
+        limb_gcd(y, x % y)
+    }
+}
+
+/// The quotient and the remainder of the limb `x` divided by the limb `y`,
+/// which must not be zero.
+fn limb_divmod(x: u32, y: u32) -> (Limbs, Limbs) {
+    (limb_list(x / y), limb_list(x % y))
+}
+
 /// The quotient and the remainder of `a` divided by `b`, which must not be
-/// zero: by the machine's division when `b` is one limb.
+/// zero: by the machine's division when `a` and `b` are one limb each.
 pub(crate) fn nat_divmod(a: &Limbs, b: &Limbs) -> (Limbs, Limbs) {
+    match nat_small(b) {
+        Some(y) => match nat_small(a) {
+            Some(x) => {
+                if y == 0 {
+                    nat_divmod_big(a, b)
+                } else {
+                    limb_divmod(x, y)
+                }
+            }
+            None => nat_divmod_big(a, b),
+        },
+        None => nat_divmod_big(a, b),
+    }
+}
+
+/// `nat_divmod`, by the machine's division when `b` is one limb.
+fn nat_divmod_big(a: &Limbs, b: &Limbs) -> (Limbs, Limbs) {
     let bt = nat_trim(b);
     match &bt {
         Limbs::Cons(y, ys) => {
@@ -299,13 +355,25 @@ pub(crate) fn nat_divmod(a: &Limbs, b: &Limbs) -> (Limbs, Limbs) {
     }
 }
 
-/// The greatest common divisor, by Euclid's algorithm.
+/// The greatest common divisor, by Euclid's algorithm: on limbs when `a`
+/// and `b` are one limb each.
 pub(crate) fn nat_gcd(a: &Limbs, b: &Limbs) -> Limbs {
+    match nat_small(a) {
+        Some(x) => match nat_small(b) {
+            Some(y) => limb_list(limb_gcd(x, y)),
+            None => nat_gcd_big(a, b),
+        },
+        None => nat_gcd_big(a, b),
+    }
+}
+
+/// `nat_gcd` on lists.
+fn nat_gcd_big(a: &Limbs, b: &Limbs) -> Limbs {
     if nat_is_zero(b) {
         nat_trim(a)
     } else {
         let (_, r) = nat_divmod(a, b);
-        nat_gcd(b, &r)
+        nat_gcd_big(b, &r)
     }
 }
 
@@ -787,6 +855,88 @@ pub struct Rational {
     pub(crate) denom: Integer,
 }
 
+/// `|a|` when it is less than `2^32`, with no allocation.
+fn int_small(a: &Integer) -> Option<u32> {
+    match &a.mag {
+        Limbs::Nil => Some(if a.negative { 1 } else { 0 }),
+        Limbs::Cons(m, rest) => {
+            if !is_nil(rest) {
+                None
+            } else if a.negative {
+                if *m < u32::MAX - 1 {
+                    Some(*m + 2)
+                } else {
+                    None
+                }
+            } else if *m < u32::MAX {
+                Some(*m + 1)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// The integer `-v` if `negative`, else `v`.
+fn int_of_small(negative: bool, v: u32) -> Integer {
+    if v == 0 {
+        Integer {
+            negative: false,
+            mag: Limbs::Nil,
+        }
+    } else if !negative {
+        Integer {
+            negative: false,
+            mag: cons(v - 1, Limbs::Nil),
+        }
+    } else if v == 1 {
+        Integer {
+            negative: true,
+            mag: Limbs::Nil,
+        }
+    } else {
+        Integer {
+            negative: true,
+            mag: cons(v - 2, Limbs::Nil),
+        }
+    }
+}
+
+/// `n / d` in lowest terms, on limbs, when `|n|` and `|d|` are less than
+/// `2^32` and `d` is not zero; else `None`.
+fn rat_small(n: &Integer, d: &Integer) -> Option<Rational> {
+    match int_small(n) {
+        Some(x) => match int_small(d) {
+            Some(y) => {
+                if y == 0 {
+                    None
+                } else {
+                    let g = limb_gcd(x, y);
+                    Some(Rational {
+                        numer: int_of_small(n.negative != d.negative, x / g),
+                        denom: int_of_small(false, y / g),
+                    })
+                }
+            }
+            None => None,
+        },
+        None => None,
+    }
+}
+
+/// `n / d` in lowest terms, for `d` not zero.
+fn rat_big(n: &Integer, d: &Integer) -> Rational {
+    let a = int_abs(n);
+    let b = int_abs(d);
+    let g = nat_gcd(&a, &b);
+    let (qa, _) = nat_divmod(&a, &g);
+    let (qb, _) = nat_divmod(&b, &g);
+    Rational {
+        numer: int_of_abs(n.negative != d.negative, &qa),
+        denom: int_of_abs(false, &qb),
+    }
+}
+
 /// `n / d` in lowest terms, or zero when `d` is zero.
 fn rat_of(n: &Integer, d: &Integer) -> Rational {
     match Rational::from_integers(n, d) {
@@ -813,15 +963,10 @@ impl Rational {
         if d.sgn() == 0 {
             None
         } else {
-            let a = int_abs(n);
-            let b = int_abs(d);
-            let g = nat_gcd(&a, &b);
-            let (qa, _) = nat_divmod(&a, &g);
-            let (qb, _) = nat_divmod(&b, &g);
-            Some(Rational {
-                numer: int_of_abs(n.negative != d.negative, &qa),
-                denom: int_of_abs(false, &qb),
-            })
+            match rat_small(n, d) {
+                Some(r) => Some(r),
+                None => Some(rat_big(n, d)),
+            }
         }
     }
 
