@@ -1,0 +1,24 @@
+; The operator of a premise list can be parameterized if its nil terminator is
+; ground.
+(declare-const List Type)
+(declare-const nil List)
+(declare-parameterized-const cons ((T Type :implicit))
+  (-> T List List) :right-assoc-non-singleton-nil nil)
+
+(program $conj ((F Bool) (Fs List))
+  :signature (List) Bool
+  (
+  (($conj (_ cons F Fs)) (eo::and F ($conj Fs)))
+  (($conj nil)           true)
+  )
+)
+
+(declare-rule r ((Fs List))
+  :premise-list Fs cons
+  :conclusion ($conj Fs)
+)
+
+(assume @p0 true)
+(step @s0 true :rule r :premises ())
+(step @s1 true :rule r :premises (@p0))
+(step @s2 true :rule r :premises (@p0 @p0))

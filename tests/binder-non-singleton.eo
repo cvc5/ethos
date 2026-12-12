@@ -1,0 +1,31 @@
+; The variables of a binder are always given as a list, also if there is only
+; one and the list constructor is marked :right-assoc-non-singleton-nil.
+(declare-const String Type)
+(declare-consts <string> String)
+(declare-const Int Type)
+(declare-const @List Type)
+(declare-const @nil @List)
+(declare-parameterized-const @cons ((T Type :implicit)) (-> T @List @List)
+  :right-assoc-non-singleton-nil @nil)
+(declare-parameterized-const @pair ((U Type :implicit) (T Type :implicit))
+  (-> U T @List))
+(declare-const forall (-> @List Bool Bool) :binder @cons)
+(declare-const let (-> @List Bool Bool) :let-binder (@pair @cons))
+(declare-const P (-> Int Bool))
+(declare-const Q (-> Bool Bool))
+
+(declare-rule is-true ((x Bool))
+  :args (x)
+  :requires ((x true))
+  :conclusion true
+)
+
+(step @b1 true :rule is-true :args (
+  (eo::is_eq (forall ((x Int)) (P x))
+             (forall (_ @cons (eo::var "x" Int) @nil) (P (eo::var "x" Int))))))
+(step @b2 true :rule is-true :args (
+  (eo::is_eq (forall ((x Int) (y Int)) (P x))
+             (forall (@cons (eo::var "x" Int) (eo::var "y" Int)) (P (eo::var "x" Int))))))
+(step @l1 true :rule is-true :args (
+  (eo::is_eq (let ((y true)) (Q y))
+             (let (_ @cons (@pair (eo::var "y" Bool) true) @nil) (Q (eo::var "y" Bool))))))

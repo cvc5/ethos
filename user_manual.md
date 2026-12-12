@@ -517,6 +517,7 @@ For example,
 given `or` which is marked `:right-assoc-non-singleton-nil`,
 the list operator `(eo::list_repeat or a 1)` will return an `or`-list
 of length one and will *not* desugar to `a`.
+Likewise, it does not impact the lists that are constructed for `:arg-list`, `:binder`, `:let-binder` and the [premises of a rule](#premise-lists), which are never collapsed.
 
 #### Chainable
 
@@ -1415,6 +1416,10 @@ In particular, if a symbol is overloaded, Ethos will use the most recently decla
 For example, assuming standard definitions of SMT-LIB literal values,
 `(- 1)` uses the first, `(- 0 1)` uses the second, and `(- 0.0 1.0)` uses the third.
 If a symbol is unapplied, then Ethos will interpret it as the most recently declared term for that symbol.
+Note that `define` cannot be used to overload a symbol, i.e. it is an error to define a name that is already bound.
+
+The operators given to the attributes `:chainable`, `:pairwise`, `:arg-list`, `:binder` and `:let-binder`, as well as to `:premise-list`, must be symbols that are not overloaded at the point where they are given.
+They may be overloaded afterwards, which does not impact the constants and rules that were declared before.
 
 > __Note:__ When multiple variants are possible, Ethos will use the most recent matching one and will _not_ throw a warning. This behavior permits the user to order the declarations from lower to higher precedence. For example, the SMT-LIB operator for subtraction should be declared _before_ the declaration for unary negation. If this were done in the opposite order, then `(- t)` would be interpreted as the partial application of subtraction to the term `t`.
 
@@ -1672,7 +1677,14 @@ When applying this rule, the formulas proven to this rule (say `F1 ... Fn`) will
 In particular, in this case `F` is bound to `(and F1 ... Fn)`.
 The conclusion of the rule returns `F` itself.
 
-Note that the functions provided as the second argument of `:premise-list` should be operators that are marked to accept arbitrarily many arguments, e.g. with `:right-assoc`, `:left-assoc`, `:right-assoc-nil`, `:left-assoc-nil`, or `:chainable`.
+The operator given as the second argument of `:premise-list` must have a ground nil terminator, that is, it must be marked `:right-assoc-nil`, `:left-assoc-nil`, `:right-assoc-non-singleton-nil` or `:left-assoc-non-singleton-nil`, where the given terminator has no free parameters.
+Furthermore, the operator must take formulas as its elements.
+Otherwise, the declaration of the rule is an error.
+As for the attributes above that take an operator, it must also [not be overloaded](#overloading).
+
+The premises are always given as a list, including when there are fewer than two of them.
+In the example above, `F` is bound to `true` if no premises are provided, and to `(_ and F1 true)` if one is.
+This is also the case if `and` is marked `:right-assoc-non-singleton-nil` (resp. `:left-assoc-non-singleton-nil`), that is, a single premise is *not* collapsed to `F1`.
 
 <a name="proofs"></a>
 

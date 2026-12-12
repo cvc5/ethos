@@ -164,7 +164,6 @@ set(ethos_test_file_list
     as-return-overload.eo
     datatypes-split-rule-param.eo
     datatypes-split-rule-param-uinst.eo
-    overload-define.eo
     nested-requires.eo
     pairwise-singleton.eo
     quote-opaque.eo
@@ -195,13 +194,20 @@ set(ethos_test_file_list
     further-notes-attr.eo
     list-non-singleton.eo
     list-non-singleton-left.eo
+    premise-list-non-singleton.eo
+    premise-list-non-singleton-left.eo
+    premise-list-param-op.eo
+    premise-list-overload-after.eo
+    binder-non-singleton.eo
+    arg-list-non-singleton.eo
+    arg-list-no-nil.eo
+    overload-reuse-step-name.eo
     code-point-oob.eo
     max-code-point-default.eo
     homogeneous-list-ops.eo
     quant-sk-type.eo
     fwd-decl-nground.eo
     require-proof-of-false.eo
-    overload-define-lambda.eo
     concat-width-max.eo
     overload-param-nil.eo
 )
@@ -315,6 +321,32 @@ ethos_fail_test(as-return-non-ground-fail.eo
                 "Expected a ground type for as")
 ethos_fail_test(datatypes-duplicate-name-fail.eo
                 "Datatype D is declared more than once")
+ethos_fail_test(premise-list-non-singleton-fail.eo
+                "A step of rule first failed to check")
+ethos_fail_test(premise-list-no-nil-fail.eo
+                "Expected an n-ary operator with a ground nil terminator for")
+ethos_fail_test(premise-list-overload-fail.eo
+                "Expected a symbol that is not overloaded for :premise-list")
+ethos_fail_test(premise-list-overload-as-fail.eo
+                "Expected a symbol that is not overloaded for :premise-list")
+ethos_fail_test(overload-chainable-fail.eo
+                "Expected a symbol that is not overloaded for :chainable")
+ethos_fail_test(overload-pairwise-fail.eo
+                "Expected a symbol that is not overloaded for :pairwise")
+ethos_fail_test(overload-arg-list-fail.eo
+                "Expected a symbol that is not overloaded for :arg-list")
+ethos_fail_test(overload-binder-fail.eo
+                "Expected a symbol that is not overloaded for :binder")
+ethos_fail_test(overload-binder-as-fail.eo
+                "Expected a symbol that is not overloaded for :binder")
+ethos_fail_test(overload-define-fail.eo
+                "Cannot define g, since the symbol is already bound")
+ethos_fail_test(overload-let-binder-fail.eo
+                "Expected a symbol that is not overloaded for :let-binder")
+ethos_fail_test(premise-list-non-formula-fail.eo
+                "Expected an operator that takes formulas as its elements for")
+ethos_fail_test(premise-list-non-ground-nil-fail.eo
+                "Expected an n-ary operator with a ground nil terminator for")
 ethos_fail_test(concat-width-limit-fail.eo
                 "eo::concat of binaries whose widths add up to 4294967296")
 ethos_fail_test(parser-overflow-declare-sort.eo

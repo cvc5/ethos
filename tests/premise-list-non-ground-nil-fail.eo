@@ -1,0 +1,10 @@
+; The nil terminator of the operator of a premise list must be ground.
+(declare-const List (-> Type Type))
+(declare-parameterized-const nil ((T Type)) (List T))
+(declare-parameterized-const cons ((T Type :implicit))
+  (-> T (List T) (List T)) :right-assoc-nil (nil T))
+
+(declare-rule r ((F (List Bool)))
+  :premise-list F cons
+  :conclusion true
+)

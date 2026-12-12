@@ -1,0 +1,8 @@
+; The operator given to :arg-list must not be overloaded.
+(declare-const Int Type)
+(declare-const @List Type)
+(declare-const @nil @List)
+(declare-const @pair (-> Int Int Int))
+(declare-const @cons (-> Int @List @List) :right-assoc-nil @nil)
+(declare-const @cons (-> Bool @List @List) :right-assoc-nil @nil)
+(declare-const f (-> @List Bool) :arg-list @cons)

@@ -1,0 +1,13 @@
+; A single premise that is a conjunction is not taken to be its conjuncts.
+(declare-const and (-> Bool Bool Bool) :right-assoc-non-singleton-nil true)
+
+(declare-rule first ((F Bool) (G Bool))
+  :premise-list (and F G) and
+  :conclusion F
+)
+
+(declare-const a Bool)
+(declare-const b Bool)
+
+(assume @p0 (and a b))
+(step @s0 a :rule first :premises (@p0))
