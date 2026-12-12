@@ -1,0 +1,7 @@
+; The operator of a premise list must have a nil terminator.
+(declare-const and (-> Bool Bool Bool) :right-assoc)
+
+(declare-rule and-intro ((F Bool))
+  :premise-list F and
+  :conclusion F
+)

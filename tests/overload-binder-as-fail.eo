@@ -1,0 +1,8 @@
+; The operator given to :binder must be a symbol, and thus cannot use as to
+; choose an overload.
+(declare-const Int Type)
+(declare-const @List Type)
+(declare-const @nil @List)
+(declare-const @cons (-> Int @List @List) :right-assoc-nil @nil)
+(declare-const @cons (-> Bool @List @List) :right-assoc-nil @nil)
+(declare-const forall (-> @List Bool Bool) :binder (as @cons @List))

@@ -1,0 +1,22 @@
+; The operator of a premise list can be overloaded after the rule is declared.
+(declare-const Int Type)
+(declare-consts <numeral> Int)
+(declare-const and (-> Bool Bool Bool) :right-assoc-non-singleton-nil true)
+
+(declare-rule and-intro ((F Bool))
+  :premise-list F and
+  :conclusion F
+)
+
+(declare-const a Bool)
+(declare-const b Bool)
+(define a-list () (_ and a true))
+(define ab-list () (and a b))
+
+(declare-const and (-> Int Int Int) :right-assoc-nil 0)
+
+(assume @p0 a)
+(assume @p1 b)
+(step @s0 true :rule and-intro :premises ())
+(step @s1 a-list :rule and-intro :premises (@p0))
+(step @s2 ab-list :rule and-intro :premises (@p0 @p1))

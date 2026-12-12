@@ -2141,8 +2141,9 @@ void LeanMetaReduce::printParserOp(const ParserOp& op,
   // `Logos.Parser.Arity` does not model every argument-list attribute. No
   // signature compiled so far uses one of these; warn rather than silently
   // emit Lean that will not compile.
-  if (arity.rfind(".leftAssocNil", 0) == 0 || arity.rfind(".pairwise", 0) == 0
-      || arity.find("NonSingletonNil") != std::string::npos)
+  if (arity.rfind(".leftAssocNil", 0) == 0
+      || arity.rfind(".leftAssocNonSingletonNil", 0) == 0
+      || arity.rfind(".pairwise", 0) == 0)
   {
     Warning() << "Lean parser: operator " << name
               << " has argument-list attribute " << op.d_attr

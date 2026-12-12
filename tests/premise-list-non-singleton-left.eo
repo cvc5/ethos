@@ -1,0 +1,18 @@
+(declare-const and (-> Bool Bool Bool) :left-assoc-non-singleton-nil true)
+
+(declare-rule and-intro ((F Bool))
+  :premise-list F and
+  :conclusion F
+)
+
+(declare-const a Bool)
+(declare-const b Bool)
+
+(assume @p0 a)
+(assume @p1 b)
+(assume @p2 (and a b))
+
+(step @s0 true :rule and-intro :premises ())
+(step @s1 (_ and true a) :rule and-intro :premises (@p0))
+(step @s2 (and a b) :rule and-intro :premises (@p0 @p1))
+(step @s3 (_ and true (and a b)) :rule and-intro :premises (@p2))
