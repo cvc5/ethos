@@ -4,10 +4,12 @@
 //! input and reports its result, and it is the one part of this crate that
 //! is not meant to be translated for verification. The checking functions
 //! take nothing from it. Its module `numtext` (`numtext.rs`) parses and
-//! prints numbers.
+//! prints numbers (`num_malachite.rs` does it itself, with the feature
+//! `malachite`).
 
 #[path = "names.rs"]
 mod names;
+#[cfg(not(feature = "malachite"))]
 #[path = "numtext.rs"]
 mod numtext;
 

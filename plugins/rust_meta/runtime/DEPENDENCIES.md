@@ -1,10 +1,19 @@
 # Dependencies and their unsafe code
 
-The generated checker crate has **no dependency**: its `Cargo.lock` lists
-the crate itself and nothing else, and the crate forbids `unsafe` code
-(`[lints.rust] unsafe_code = "forbid"` in `Cargo.toml`). The only code in
-the checker that is not its own is the Rust standard library, which it
-uses through its safe interface.
+Built as it is by default, the generated checker crate has **no
+dependency**: no other crate is compiled into it, and the crate forbids
+`unsafe` code (`[lints.rust] unsafe_code = "forbid"` in `Cargo.toml`). The
+only code in the checker that is not its own is the Rust standard library,
+which it uses through its safe interface.
+
+The crate has one feature, `malachite`, off by default, for comparing the
+checker with its numbers before this change: it compiles
+`num_malachite.rs`, the former `num.rs` on `malachite` 0.14.0, in place of
+`num.rs`. Its dependencies are optional ones, so `Cargo.lock` pins the
+twelve crates of `malachite` (see History) for that build; the default build
+compiles none of them. For a checker built with the feature, the proofs of
+pathos hold with a larger trusted base, as before this change: they assume
+that `malachite`'s numbers meet the specifications they use of `num.rs`.
 
 ## History
 
@@ -24,9 +33,10 @@ assuming what it computes. It is slower than `malachite` on large numbers
 
 ## What still uses `malachite`
 
+- The feature `malachite` of the generated crate (above).
 - `plugins/rust_meta/test/num_diff`, a test crate that is not part of the
-  generated checker: it runs `num.rs` and `numtext.rs` against the former
-  `num.rs` on `malachite` (`cargo test --release --locked` there, also run
+  generated checker: it runs `num.rs` and `numtext.rs` against
+  `num_malachite.rs` (`cargo test --release --locked` there, also run
   by `test/run.py`). Its `Cargo.lock` pins the same twelve crates as
   before.
 - The front end around the checker in pathos (`crates/pathos-term`,

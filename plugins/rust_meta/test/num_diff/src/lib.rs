@@ -1,6 +1,7 @@
 //! A differential test of the runtime's `num.rs` (and `numtext.rs`, the
-//! text of numbers) against `reference.rs`, the `num.rs` the runtime had
-//! when it computed with malachite. Every operation of the API is run on
+//! text of numbers) against `num_malachite.rs`, the `num.rs` the runtime
+//! had when it computed with malachite (the feature `malachite` of the
+//! checker). Every operation of the API is run on
 //! edge cases and on random operands, negative ones included, and the
 //! results must be the same numbers. The test also checks the
 //! representation itself: the limbs of a number are the bijective digits
@@ -15,6 +16,7 @@
 mod num;
 #[path = "../../../runtime/numtext.rs"]
 mod numtext;
+#[path = "../../../runtime/num_malachite.rs"]
 mod reference;
 
 #[cfg(test)]

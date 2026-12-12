@@ -7,7 +7,11 @@ invocation and the final closed-refutation test. It emits no proof parser.
 The generated crate has no dependency: the runtime, copied into the
 artifact, has its own arbitrary-precision numbers (`num.rs`, on lists of
 32-bit limbs). `test/num_diff` tests them against Malachite, which the
-runtime used before (`cargo test --release --locked` there).
+runtime used before (`cargo test --release --locked` there). The crate's
+feature `malachite` builds the checker on Malachite's numbers instead
+(`num_malachite.rs`), to compare the two. pathos's proofs then hold with
+a larger trusted base: that Malachite's numbers meet the specifications
+the proofs use of `num.rs`, as pathos assumed before it proved them.
 
 Generate a checker from a signature:
 
@@ -206,7 +210,8 @@ of the Lean: `front.rs`, which holds what works on text for the program
 around the checker (with the text of numbers, `numtext.rs`). The checking
 code calls one pure function of it (`constant_name`). Literals and
 numerals are built as values. `num.rs`, the integers and rationals, is
-translated.
+translated (`num_malachite.rs`, of the feature `malachite`, is not: Charon
+sees the crate without features).
 
 The intended store relation maps each handle to its Logos term or native
 field. Its obligations are constructor/view correctness, monotone extension

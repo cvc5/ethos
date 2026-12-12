@@ -1,7 +1,10 @@
-//! The reference: the `num.rs` of the runtime as it was on malachite (Ethos
-//! e13c7a42), without its tests.
+//! Arbitrary-precision integers and rationals on `malachite`: the numbers of
+//! the checker built with the feature `malachite`, in place of `num.rs`
+//! (which Charon and Aeneas translate, and pathos proves). This is the
+//! `num.rs` of the runtime before it had its own limbs (Ethos e13c7a42),
+//! without its tests; it parses and prints numbers itself, as `numtext.rs`
+//! does for `num.rs`. `test/num_diff` runs `num.rs` against it.
 //!
-//! Arbitrary-precision integers and rationals.
 //!
 //! From `crates/pathos-term/src/num.rs` of pathos (as of its commit
 //! acae6aa), without what the compiled checker does not use

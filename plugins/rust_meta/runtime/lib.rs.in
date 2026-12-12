@@ -34,6 +34,13 @@ pub mod kind;
 mod lit;
 #[allow(dead_code)] // A signature need not use every native operation.
 mod native;
+// The numbers: by default `num.rs`, which Charon and Aeneas translate and
+// pathos proves; with the feature `malachite`, `num_malachite.rs`, which
+// wraps `malachite` and which the proofs trust to meet the same specs.
+#[cfg(not(feature = "malachite"))]
+mod num;
+#[cfg(feature = "malachite")]
+#[path = "num_malachite.rs"]
 mod num;
 #[allow(clippy::match_like_matches_macro)]
 mod schema;
