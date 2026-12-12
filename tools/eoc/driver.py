@@ -128,6 +128,22 @@ LEAN_SINGLE_DEPS = (
 )
 
 
+# What the generated Lean has whatever rules it is compiled for, beside what those
+# reach: the nil and the type that the generated proof parser expands
+# parameterized n-ary syntax with, and the lookup of a premise, which the
+# hand-written proofs about the checker name and a rule with no premises does
+# not call.
+LEAN_KEPT_PROGS = ["$eo_nil", "$eo_typeof", "$eo_state_proven_nth"]
+
+
+def defined_names(path: Path) -> list[str]:
+    """What the programs, definitions and declarations of a stage file define,
+    in the order it gives them."""
+    return dedupe_preserve_order(re.findall(
+        r"^\((?:program|define|declare-[\w-]+) ([^\s()]+)",
+        path.read_text(), re.M))
+
+
 def read_defs_head(path: Path) -> list[list[str]]:
     """What the head of a signature written in the deep embedding says, one
     line to a thing, each as the words it is written with; see DEFS_HEAD."""
@@ -758,9 +774,8 @@ class Pipeline:
                   whole_signature: bool = False) -> Path:
         # The signature of the input written in the deep embedding, which says
         # what its symbols mean to the model. This stage alone reads it, so it
-        # is named here rather than being part of the input; see the
-        # "signatures written in the deep embedding" section of
-        # tools/eoc/README.md.
+        # is named here rather than being part of the input; see "model-smt" in
+        # tools/eoc/docs/proof-pipeline.md.
         args = ["--plugin.model-smt"]
         if self.defs_file is not None:
             args.append(f"--semantics={self.binary_path_arg(self.defs_file)}")
@@ -939,8 +954,9 @@ class Pipeline:
         )
         if all_targets:
             init_desugar = self.stage_out_dir / f"lean-{stem}-desugar.eo"
+            vcm_defs = self.stage_out_dir / f"lean-{stem}-defs.eo"
             final_defs = self.stage_out_dir / f"lean-{stem}-final.eo"
-            report.stage(1, 4, "desugar", init_desugar)
+            report.stage(1, 5, "desugar", init_desugar)
             self.desugar(
                 input_name,
                 init_desugar,
@@ -948,12 +964,24 @@ class Pipeline:
                 deps=self.lean_deps(LEAN_ALL_DEPS),
                 plugin_label="lean-meta",
             )
-            report.stage(2, 4, "model-smt", final_defs)
-            self.model_smt(init_desugar, final_defs, checks=True,
+            report.stage(2, 5, "model-smt", vcm_defs)
+            self.model_smt(init_desugar, vcm_defs, checks=True,
                            whole_signature=True)
-            report.stage(3, 4, "parse", final_defs, gives=False)
+            report.stage(3, 5, "trim-defs", final_defs)
+            # Every rule is compiled, so what this drops is the builtins and the
+            # programs of the signature that no rule reaches. The model is kept
+            # whole: the stage that wrote it took what the signature needs of
+            # it and what the semantics says to :keep, and the conditions on
+            # the translation of a proof are written beside it and called by
+            # no rule.
+            given = set(defined_names(init_desugar))
+            kept = [name for name in defined_names(vcm_defs)
+                    if name not in given or name.startswith("$eo_prog_")]
+            self.trim_defs(self.binary_path_arg(vcm_defs),
+                           kept + LEAN_KEPT_PROGS, final_defs)
+            report.stage(4, 5, "parse", final_defs, gives=False)
             self.parse_file(final_defs)
-            report.stage(4, 4, "lean", self.final_out_dir / 'lean')
+            report.stage(5, 5, "lean", self.final_out_dir / 'lean')
             return self.lean(
                 final_defs,
                 calc_name=calc_name,
@@ -977,12 +1005,8 @@ class Pipeline:
         )
         report.stage(3, 6, "model-smt", vcm_defs)
         self.model_smt(init_desugar, vcm_defs)
-        # The generated proof parser expands parameterized n-ary syntax with
-        # the calculus' own nil/type utilities. Keep those utilities even when
-        # compiling only a small set of rules; parser metadata echoes are
-        # intentionally preserved by trim-defs as well.
         target_progs = [f"$eo_prog_{target}" for target in targets]
-        target_progs.extend(["$eo_nil", "$eo_typeof"])
+        target_progs.extend(LEAN_KEPT_PROGS)
         report.stage(4, 6, "trim-defs", final_defs)
         self.trim_defs(self.binary_path_arg(vcm_defs), target_progs, final_defs)
         report.stage(5, 6, "parse", final_defs, gives=False)

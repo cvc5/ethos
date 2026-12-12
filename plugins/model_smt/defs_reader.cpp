@@ -561,14 +561,40 @@ std::set<std::string> DefsFile::externalUses(
   return ret;
 }
 
-std::vector<const DefsBlock*> DefsFile::select(
-    const std::set<std::string>& syms, const std::set<std::string>& names) const
+void DefsFile::forgetKeepOf(std::set<std::string> names)
 {
-  std::set<size_t> keep;
+  auto named = [&names](const std::set<std::string>& of) {
+    return std::any_of(of.begin(), of.end(), [&names](const std::string& n) {
+      return names.count(n) != 0;
+    });
+  };
+  // What a block that is found defines is one of the names from then on.
+  size_t prev;
+  do
+  {
+    prev = names.size();
+    for (DefsBlock& b : d_blocks)
+    {
+      if (named(b.d_defs) || named(b.d_uses))
+      {
+        b.d_keep = false;
+        names.insert(b.d_defs.begin(), b.d_defs.end());
+      }
+    }
+  } while (names.size() != prev);
+}
+
+std::vector<const DefsBlock*> DefsFile::select(
+    const std::set<std::string>& syms,
+    const std::set<std::string>& names,
+    bool keep) const
+{
+  std::set<size_t> taken;
   std::vector<size_t> todo;
   for (size_t i = 0, n = d_blocks.size(); i < n; i++)
   {
-    bool wanted = d_blocks[i].d_keep || syms.count(d_blocks[i].d_sym) != 0;
+    bool wanted = (keep && d_blocks[i].d_keep)
+                  || syms.count(d_blocks[i].d_sym) != 0;
     for (std::set<std::string>::const_iterator it = names.begin();
          !wanted && it != names.end();
          ++it)
@@ -577,7 +603,7 @@ std::vector<const DefsBlock*> DefsFile::select(
     }
     if (wanted)
     {
-      keep.insert(i);
+      taken.insert(i);
       todo.push_back(i);
     }
   }
@@ -589,14 +615,14 @@ std::vector<const DefsBlock*> DefsFile::select(
     for (const std::string& u : d_blocks[i].d_uses)
     {
       std::map<std::string, size_t>::const_iterator it = d_owner.find(u);
-      if (it != d_owner.end() && keep.insert(it->second).second)
+      if (it != d_owner.end() && taken.insert(it->second).second)
       {
         todo.push_back(it->second);
       }
     }
   }
   std::vector<const DefsBlock*> ret;
-  for (size_t i : keep)
+  for (size_t i : taken)
   {
     ret.push_back(&d_blocks[i]);
   }

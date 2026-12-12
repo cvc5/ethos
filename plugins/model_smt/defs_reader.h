@@ -131,7 +131,7 @@ struct DefsBlock
    * embedding's own rather than any one calculus's -- ite and =, which the
    * hand-written proofs about the generated Lean are written over -- and a
    * calculus trimmed to a handful of rules would otherwise leave one out.
-   * See DefsFile::select.
+   * See DefsFile::select, and DefsFile::forgetKeepOf for when it is dropped.
    */
   bool d_keep = false;
   /**
@@ -252,11 +252,17 @@ class DefsFile
    * the value of div_total away from zero, so keeping div keeps div_total. A
    * block that defines one of names is kept as well, which is how a block of
    * another file is answered: the transformation of - names the constructor
-   * of uneg, which the SMT-LIB file is what defines.
+   * of uneg, which the SMT-LIB file is what defines. If keep is false, saying
+   * `eoc-keep` is no reason to take a block.
    */
-  std::vector<const DefsBlock*> select(
-      const std::set<std::string>& syms,
-      const std::set<std::string>& names = {}) const;
+  std::vector<const DefsBlock*> select(const std::set<std::string>& syms,
+                                       const std::set<std::string>& names = {},
+                                       bool keep = true) const;
+  /**
+   * Forget the `eoc-keep` of every block that defines or uses one of names, or
+   * that depends on such a block, so that it is taken only where it is needed.
+   */
+  void forgetKeepOf(std::set<std::string> names);
   /** The names the blocks use that no block of this file defines. */
   std::set<std::string> externalUses(
       const std::vector<const DefsBlock*>& blocks) const;
