@@ -449,15 +449,24 @@ pub struct Integer {
 pub(crate) fn int_of_abs(negative: bool, a: &Limbs) -> Integer {
     let t = nat_trim(a);
     if negative && !is_nil(&t) {
-        Integer { negative: true, mag: nat_to_bij(&t, 1) }
+        Integer {
+            negative: true,
+            mag: nat_to_bij(&t, 1),
+        }
     } else {
-        Integer { negative: false, mag: nat_to_bij(&t, 0) }
+        Integer {
+            negative: false,
+            mag: nat_to_bij(&t, 0),
+        }
     }
 }
 
 /// The integer `-a - 1` if `negative`, else `a`, for an ordinary list `a`.
 fn int_of_nat(negative: bool, a: &Limbs) -> Integer {
-    Integer { negative, mag: nat_to_bij(&nat_trim(a), 0) }
+    Integer {
+        negative,
+        mag: nat_to_bij(&nat_trim(a), 0),
+    }
 }
 
 /// The absolute value, as an ordinary list.
@@ -473,9 +482,10 @@ fn int_nat(a: &Integer) -> Limbs {
 fn hash_limbs(a: &Limbs, h: u64) -> u64 {
     match a {
         Limbs::Nil => h,
-        Limbs::Cons(x, xs) => {
-            hash_limbs(xs, (h.rotate_left(5) ^ (*x as u64)).wrapping_mul(0x517c_c1b7_2722_0a95))
-        }
+        Limbs::Cons(x, xs) => hash_limbs(
+            xs,
+            (h.rotate_left(5) ^ (*x as u64)).wrapping_mul(0x517c_c1b7_2722_0a95),
+        ),
     }
 }
 
@@ -486,11 +496,17 @@ impl Integer {
     }
 
     pub fn zero() -> Integer {
-        Integer { negative: false, mag: Limbs::Nil }
+        Integer {
+            negative: false,
+            mag: Limbs::Nil,
+        }
     }
 
     pub fn one() -> Integer {
-        Integer { negative: false, mag: cons(0, Limbs::Nil) }
+        Integer {
+            negative: false,
+            mag: cons(0, Limbs::Nil),
+        }
     }
 
     /// The sign: -1, 0 or 1.
@@ -521,7 +537,10 @@ impl Integer {
     }
 
     pub fn mul(&self, y: &Integer) -> Integer {
-        int_of_abs(self.negative != y.negative, &nat_mul(&int_abs(self), &int_abs(y)))
+        int_of_abs(
+            self.negative != y.negative,
+            &nat_mul(&int_abs(self), &int_abs(y)),
+        )
     }
 
     pub fn pow(&self, exp: u32) -> Integer {
@@ -569,7 +588,10 @@ impl Integer {
 
     /// Two's complement negation of all bits, as `mpz_com`: `-a - 1`.
     pub fn bitwise_not(&self) -> Integer {
-        Integer { negative: !self.negative, mag: self.mag.clone() }
+        Integer {
+            negative: !self.negative,
+            mag: self.mag.clone(),
+        }
     }
 
     pub fn multiply_by_pow2(&self, pow: u32) -> Integer {
@@ -609,7 +631,10 @@ impl Integer {
         let b = int_abs(y);
         let (q, r) = nat_divmod(&a, &b);
         if !self.negative || nat_is_zero(&r) {
-            (int_of_abs(self.negative != y.negative, &q), int_of_abs(false, &r))
+            (
+                int_of_abs(self.negative != y.negative, &q),
+                int_of_abs(false, &r),
+            )
         } else {
             (
                 int_of_abs(!y.negative, &nat_add(&q, &Limbs::Nil, 1)),
@@ -656,7 +681,10 @@ fn int_mod_pow2(a: &Integer, k: u64) -> Integer {
         int_of_abs(false, &low)
     } else {
         // 2^k - low = (2^k - 1) - (low - 1), for 0 < low < 2^k.
-        int_of_abs(false, &nat_sub(&nat_ones(k), &nat_sub(&low, &Limbs::Nil, 1), 0))
+        int_of_abs(
+            false,
+            &nat_sub(&nat_ones(k), &nat_sub(&low, &Limbs::Nil, 1), 0),
+        )
     }
 }
 
@@ -667,7 +695,10 @@ fn int_floor_div(x: &Integer, y: &Integer) -> (Integer, Integer) {
     let b = int_abs(y);
     let (q, r) = nat_divmod(&a, &b);
     if x.negative == y.negative || nat_is_zero(&r) {
-        (int_of_abs(x.negative != y.negative, &q), int_of_abs(y.negative, &r))
+        (
+            int_of_abs(x.negative != y.negative, &q),
+            int_of_abs(y.negative, &r),
+        )
     } else {
         (
             int_of_abs(true, &nat_add(&q, &Limbs::Nil, 1)),
@@ -729,7 +760,10 @@ impl From<u32> for Integer {
         if v == 0 {
             Integer::zero()
         } else {
-            Integer { negative: false, mag: cons(v - 1, Limbs::Nil) }
+            Integer {
+                negative: false,
+                mag: cons(v - 1, Limbs::Nil),
+            }
         }
     }
 }
@@ -757,14 +791,20 @@ pub struct Rational {
 fn rat_of(n: &Integer, d: &Integer) -> Rational {
     match Rational::from_integers(n, d) {
         Some(r) => r,
-        None => Rational { numer: Integer::zero(), denom: Integer::one() },
+        None => Rational {
+            numer: Integer::zero(),
+            denom: Integer::one(),
+        },
     }
 }
 
 impl Rational {
     /// A hash of the number: equal numbers have equal hashes.
     pub fn hash_code(&self) -> u64 {
-        let h = hash_limbs(&self.numer.mag, if self.numer.negative { 0x9e37_79b9 } else { 0 });
+        let h = hash_limbs(
+            &self.numer.mag,
+            if self.numer.negative { 0x9e37_79b9 } else { 0 },
+        );
         hash_limbs(&self.denom.mag, h ^ 0x7f4a_7c15)
     }
 
@@ -796,7 +836,10 @@ impl Rational {
     }
 
     pub fn from_integer(n: &Integer) -> Rational {
-        Rational { numer: n.clone(), denom: Integer::one() }
+        Rational {
+            numer: n.clone(),
+            denom: Integer::one(),
+        }
     }
 
     pub fn sgn(&self) -> i32 {

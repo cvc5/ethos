@@ -236,7 +236,11 @@ impl Rational {
     /// The numerator of the number in lowest terms, with its sign.
     pub fn numerator(&self) -> Integer {
         let n = MInt::from(self.0.numerator_ref());
-        Integer(if self.0.sign() == Ordering::Less { -n } else { n })
+        Integer(if self.0.sign() == Ordering::Less {
+            -n
+        } else {
+            n
+        })
     }
 
     /// The denominator of the number in lowest terms, which is positive.
@@ -290,7 +294,6 @@ impl Rational {
     pub fn pow(&self, exp: u32) -> Rational {
         Rational((&self.0).pow(u64::from(exp)))
     }
-
 }
 
 impl fmt::Display for Rational {
@@ -302,4 +305,3 @@ impl fmt::Display for Rational {
         write!(f, "{}/{}", self.0.numerator_ref(), self.0.denominator_ref())
     }
 }
-

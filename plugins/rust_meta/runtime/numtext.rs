@@ -35,7 +35,10 @@ impl Integer {
         if digits.is_empty() {
             return None;
         }
-        let values = digits.chars().map(|c| c.to_digit(base)).collect::<Option<Vec<u32>>>()?;
+        let values = digits
+            .chars()
+            .map(|c| c.to_digit(base))
+            .collect::<Option<Vec<u32>>>()?;
         let (size, _) = chunk(base);
         let mut acc = Limbs::Nil;
         for group in values.chunks(size) {

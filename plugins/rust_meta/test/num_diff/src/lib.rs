@@ -158,7 +158,11 @@ mod tests {
             ds.push((l >> 32) as u32);
         }
         let a = num::int_of_abs(*x < 0, &list(&ds));
-        let n = if *x < 0 { abs - Natural::ONE } else { abs.clone() };
+        let n = if *x < 0 {
+            abs - Natural::ONE
+        } else {
+            abs.clone()
+        };
         assert_eq!(limbs_of(&a.mag), bij_digits(&n), "the limbs of {x}");
         assert_eq!(a.negative, *x < 0);
         assert_eq!(&to_m(&a), x);
@@ -180,10 +184,26 @@ mod tests {
     fn check_rat(label: &str, ours: &Rational, theirs: &r::Rational) {
         // In lowest terms with a positive denominator, as the fields.
         assert_eq!(rat_m(ours), theirs.0, "{label}");
-        assert_eq!(to_m(&ours.numer), to_m(&ours.numerator()), "{label}: lowest terms");
-        assert_eq!(to_m(&ours.denom), to_m(&ours.denominator()), "{label}: lowest terms");
-        check(&format!("{label}: numerator"), &ours.numerator(), &theirs.numerator());
-        check(&format!("{label}: denominator"), &ours.denominator(), &theirs.denominator());
+        assert_eq!(
+            to_m(&ours.numer),
+            to_m(&ours.numerator()),
+            "{label}: lowest terms"
+        );
+        assert_eq!(
+            to_m(&ours.denom),
+            to_m(&ours.denominator()),
+            "{label}: lowest terms"
+        );
+        check(
+            &format!("{label}: numerator"),
+            &ours.numerator(),
+            &theirs.numerator(),
+        );
+        check(
+            &format!("{label}: denominator"),
+            &ours.denominator(),
+            &theirs.denominator(),
+        );
         assert_eq!(ours.to_string(), theirs.to_string(), "{label}: text");
     }
 
@@ -195,8 +215,16 @@ mod tests {
         check(&format!("add {l}"), &a.add(&b), &ra.add(&rb));
         check(&format!("mul {l}"), &a.mul(&b), &ra.mul(&rb));
         check(&format!("or {l}"), &a.bitwise_or(&b), &ra.bitwise_or(&rb));
-        check(&format!("and {l}"), &a.bitwise_and(&b), &ra.bitwise_and(&rb));
-        check(&format!("xor {l}"), &a.bitwise_xor(&b), &ra.bitwise_xor(&rb));
+        check(
+            &format!("and {l}"),
+            &a.bitwise_and(&b),
+            &ra.bitwise_and(&rb),
+        );
+        check(
+            &format!("xor {l}"),
+            &a.bitwise_xor(&b),
+            &ra.bitwise_xor(&rb),
+        );
         assert_eq!(a.cmp(&b), x.cmp(y), "cmp {l}");
         assert_eq!(a.partial_cmp(&b), Some(x.cmp(y)), "partial_cmp {l}");
         assert_eq!(a == b, x == y, "eq {l}");
@@ -208,8 +236,16 @@ mod tests {
             let (rq, rrem) = ra.euclidean_qr(&rb);
             check(&format!("euclidean q {l}"), &q, &rq);
             check(&format!("euclidean r {l}"), &rem, &rrem);
-            check(&format!("floor q {l}"), &a.floor_div_quotient(&b), &ra.floor_div_quotient(&rb));
-            check(&format!("floor r {l}"), &a.floor_div_remainder(&b), &ra.floor_div_remainder(&rb));
+            check(
+                &format!("floor q {l}"),
+                &a.floor_div_quotient(&b),
+                &ra.floor_div_quotient(&rb),
+            );
+            check(
+                &format!("floor r {l}"),
+                &a.floor_div_remainder(&b),
+                &ra.floor_div_remainder(&rb),
+            );
             let qo = Rational::from_integers(&a, &b).unwrap();
             let qt = r::Rational::from_integers(&ra, &rb).unwrap();
             check_rat(&format!("from_integers {l}"), &qo, &qt);
@@ -231,28 +267,60 @@ mod tests {
         for base in [2u8, 10, 16] {
             let text = a.to_string_base(base);
             assert_eq!(text, ra.to_string_base(base), "text in base {base} of {l}");
-            check(&format!("parse {text}"), &Integer::parse(&text, base).unwrap(), &ra);
+            check(
+                &format!("parse {text}"),
+                &Integer::parse(&text, base).unwrap(),
+                &ra,
+            );
         }
         assert_eq!(a.to_string(), ra.to_string());
         let big = x.unsigned_abs_ref().significant_bits() > 96;
-        let exps: Vec<u32> = if big { vec![0, 1, 2, 3] } else { (0..=12).chain([31, 32, 33, 40]).collect() };
+        let exps: Vec<u32> = if big {
+            vec![0, 1, 2, 3]
+        } else {
+            (0..=12).chain([31, 32, 33, 40]).collect()
+        };
         for e in exps {
             check(&format!("pow {l} {e}"), &a.pow(e), &ra.pow(e));
         }
         for _ in 0..4 {
             let k = rng.below(200) as u32;
-            check(&format!("shl {l} {k}"), &a.multiply_by_pow2(k), &ra.multiply_by_pow2(k));
-            check(&format!("mod2 {l} {k}"), &a.mod_by_pow2(k), &ra.mod_by_pow2(k));
+            check(
+                &format!("shl {l} {k}"),
+                &a.multiply_by_pow2(k),
+                &ra.multiply_by_pow2(k),
+            );
+            check(
+                &format!("mod2 {l} {k}"),
+                &a.mod_by_pow2(k),
+                &ra.mod_by_pow2(k),
+            );
             let (c, lo) = (rng.below(100) as u32, rng.below(200) as u32);
-            check(&format!("extract {l} {c} {lo}"), &a.extract_bit_range(c, lo), &ra.extract_bit_range(c, lo));
+            check(
+                &format!("extract {l} {c} {lo}"),
+                &a.extract_bit_range(c, lo),
+                &ra.extract_bit_range(c, lo),
+            );
             let (s, m) = (rng.below(100) as u32, rng.below(100) as u32);
-            check(&format!("one_extend {l} {s} {m}"), &a.one_extend(s, m), &ra.one_extend(s, m));
+            check(
+                &format!("one_extend {l} {s} {m}"),
+                &a.one_extend(s, m),
+                &ra.one_extend(s, m),
+            );
         }
         for k in [0u32, 1, 31, 32, 33, 63, 64, 65, 128] {
-            check(&format!("mod2 {l} {k}"), &a.mod_by_pow2(k), &ra.mod_by_pow2(k));
+            check(
+                &format!("mod2 {l} {k}"),
+                &a.mod_by_pow2(k),
+                &ra.mod_by_pow2(k),
+            );
         }
         let q = Rational::from_integer(&a);
-        check_rat(&format!("from_integer {l}"), &q, &r::Rational::from_integer(&ra));
+        check_rat(
+            &format!("from_integer {l}"),
+            &q,
+            &r::Rational::from_integer(&ra),
+        );
     }
 
     #[test]
@@ -298,12 +366,31 @@ mod tests {
     fn conversions() {
         let mut rng = Rng(42);
         for v in [0u32, 1, 2, u32::MAX - 1, u32::MAX] {
-            check(&format!("from u32 {v}"), &Integer::from(v), &r::Integer::from(v));
+            check(
+                &format!("from u32 {v}"),
+                &Integer::from(v),
+                &r::Integer::from(v),
+            );
         }
-        for v in [0u64, 1, u64::from(u32::MAX), 1 << 32, u64::MAX - 1, u64::MAX] {
-            check(&format!("from u64 {v}"), &Integer::from(v), &r::Integer::from(v));
+        for v in [
+            0u64,
+            1,
+            u64::from(u32::MAX),
+            1 << 32,
+            u64::MAX - 1,
+            u64::MAX,
+        ] {
+            check(
+                &format!("from u64 {v}"),
+                &Integer::from(v),
+                &r::Integer::from(v),
+            );
             let v = v as usize;
-            check(&format!("from usize {v}"), &Integer::from(v), &r::Integer::from(v));
+            check(
+                &format!("from usize {v}"),
+                &Integer::from(v),
+                &r::Integer::from(v),
+            );
         }
         for _ in 0..10_000 {
             let v = rng.next();
@@ -322,26 +409,45 @@ mod tests {
         let alphabet: Vec<char> = "-+0123456789abcdefABCDEFgxz /".chars().collect();
         for _ in 0..100_000 {
             let n = rng.below(14) as usize;
-            let s: String = (0..n).map(|_| alphabet[rng.below(alphabet.len() as u64) as usize]).collect();
+            let s: String = (0..n)
+                .map(|_| alphabet[rng.below(alphabet.len() as u64) as usize])
+                .collect();
             for base in [2u8, 10, 16] {
                 match (Integer::parse(&s, base), r::Integer::parse(&s, base)) {
                     (Some(a), Some(b)) => check(&format!("parse {s:?} {base}"), &a, &b),
                     (None, None) => {}
-                    (a, b) => panic!("parse {s:?} in base {base}: {:?} and {:?}", a.map(|v| v.to_string()), b.map(|v| v.to_string())),
+                    (a, b) => panic!(
+                        "parse {s:?} in base {base}: {:?} and {:?}",
+                        a.map(|v| v.to_string()),
+                        b.map(|v| v.to_string())
+                    ),
                 }
             }
             match (Rational::parse(&s), r::Rational::parse(&s)) {
                 (Some(a), Some(b)) => check_rat(&format!("parse {s:?}"), &a, &b),
                 (None, None) => {}
-                (a, b) => panic!("parse {s:?}: {:?} and {:?}", a.map(|v| v.to_string()), b.map(|v| v.to_string())),
+                (a, b) => panic!(
+                    "parse {s:?}: {:?} and {:?}",
+                    a.map(|v| v.to_string()),
+                    b.map(|v| v.to_string())
+                ),
             }
         }
         // Long literals.
         for digits in [30usize, 300, 3000] {
-            let s: String = (0..digits).map(|i| char::from(b'0' + ((i * 7 + 3) % 10) as u8)).collect();
+            let s: String = (0..digits)
+                .map(|i| char::from(b'0' + ((i * 7 + 3) % 10) as u8))
+                .collect();
             for t in [s.clone(), format!("-{s}")] {
-                check("long literal", &Integer::parse(&t, 10).unwrap(), &r::Integer::parse(&t, 10).unwrap());
-                assert_eq!(Integer::parse(&t, 10).unwrap().to_string(), r::Integer::parse(&t, 10).unwrap().to_string());
+                check(
+                    "long literal",
+                    &Integer::parse(&t, 10).unwrap(),
+                    &r::Integer::parse(&t, 10).unwrap(),
+                );
+                assert_eq!(
+                    Integer::parse(&t, 10).unwrap().to_string(),
+                    r::Integer::parse(&t, 10).unwrap().to_string()
+                );
             }
         }
     }
@@ -349,7 +455,10 @@ mod tests {
     /// A rational from fields that need not be in lowest terms (any sign,
     /// a zero denominator), as the proofs allow.
     fn raw_rat(n: &MInt, d: &MInt) -> (Rational, r::Rational) {
-        let ours = Rational { numer: of_m(n), denom: of_m(d) };
+        let ours = Rational {
+            numer: of_m(n),
+            denom: of_m(d),
+        };
         let theirs = if *d == 0 {
             r::Rational::from_integer(&r::Integer::zero())
         } else {
@@ -360,7 +469,11 @@ mod tests {
 
     fn rational_ops(a: &Rational, ra: &r::Rational, b: &Rational, rb: &r::Rational, l: &str) {
         check(&format!("numerator {l}"), &a.numerator(), &ra.numerator());
-        check(&format!("denominator {l}"), &a.denominator(), &ra.denominator());
+        check(
+            &format!("denominator {l}"),
+            &a.denominator(),
+            &ra.denominator(),
+        );
         assert_eq!(a.sgn(), ra.sgn(), "sgn {l}");
         check(&format!("floor {l}"), &a.floor(), &ra.floor());
         check_rat(&format!("neg {l}"), &a.neg(), &ra.neg());
@@ -381,7 +494,12 @@ mod tests {
         for i in 0..20_000 {
             let small = i % 4 != 0;
             let pick = |rng: &mut Rng| if small { rng.int(1) } else { rng.int(4) };
-            let (n1, d1, n2, d2) = (pick(&mut rng), pick(&mut rng), pick(&mut rng), pick(&mut rng));
+            let (n1, d1, n2, d2) = (
+                pick(&mut rng),
+                pick(&mut rng),
+                pick(&mut rng),
+                pick(&mut rng),
+            );
             let (a, ra) = raw_rat(&n1, &d1);
             let (b, rb) = raw_rat(&n2, &d2);
             rational_ops(&a, &ra, &b, &rb, &format!("{n1}/{d1} {n2}/{d2}"));
@@ -396,7 +514,11 @@ mod tests {
     #[test]
     fn rationals_on_edge_cases() {
         let edges = edges();
-        let small: Vec<MInt> = edges.iter().filter(|x| x.unsigned_abs_ref().significant_bits() <= 130).cloned().collect();
+        let small: Vec<MInt> = edges
+            .iter()
+            .filter(|x| x.unsigned_abs_ref().significant_bits() <= 130)
+            .cloned()
+            .collect();
         for n in &small {
             for d in &small {
                 let (a, ra) = raw_rat(n, d);
