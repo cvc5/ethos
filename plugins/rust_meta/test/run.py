@@ -91,6 +91,10 @@ def main():
             commands.append(["test", "--locked", "--release"])
         for command in commands:
             subprocess.run([args.cargo, *command], cwd=crate, env=env, check=True)
+        # The runtime's numbers against malachite (a crate of its own: the
+        # generated checker has no dependency).
+        subprocess.run([args.cargo, "test", "--locked", "--release"],
+                       cwd=Path(__file__).with_name("num_diff"), env=env, check=True)
     return 0
 
 

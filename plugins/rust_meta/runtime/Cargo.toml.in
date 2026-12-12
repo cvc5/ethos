@@ -12,6 +12,3 @@ license = "BSD-3-Clause"
 unsafe_code = "forbid"
 
 [dependencies]
-malachite-base = "=0.14.0"
-malachite-nz = "=0.14.0"
-malachite-q = "=0.14.0"

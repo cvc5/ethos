@@ -3,10 +3,13 @@
 //! printing of errors. It is for the program that builds the checker's
 //! input and reports its result, and it is the one part of this crate that
 //! is not meant to be translated for verification. The checking functions
-//! take nothing from it.
+//! take nothing from it. Its module `numtext` (`numtext.rs`) parses and
+//! prints numbers.
 
 #[path = "names.rs"]
 mod names;
+#[path = "numtext.rs"]
+mod numtext;
 
 use crate::{
     BitVec, CHECKER_STACK_SIZE, CheckError, CheckResult, Constructor, EoString, Lit,

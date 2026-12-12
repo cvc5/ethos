@@ -1,0 +1,19 @@
+[package]
+name = "num-diff"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "BSD-3-Clause"
+publish = false
+
+# A test of the runtime's num.rs against malachite; not part of the
+# generated checker, which has no dependency.
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+malachite-base = "=0.14.0"
+malachite-nz = "=0.14.0"
+malachite-q = "=0.14.0"

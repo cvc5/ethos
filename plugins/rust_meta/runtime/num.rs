@@ -1,302 +1,837 @@
-//! Arbitrary-precision integers and rationals.
+//! Arbitrary-precision integers and rationals, on lists of 32-bit limbs.
 //!
-//! From `crates/pathos-term/src/num.rs` of pathos (as of its commit
-//! acae6aa), without what the compiled checker does not use
-//! (`Integer::length`, `Rational::from_decimal`, `Rational::is_integral`),
-//! and with `hash_code` added.
+//! The API is that of `crates/pathos-term/src/num.rs` of pathos (as of its
+//! commit acae6aa), without what the compiled checker does not use, with
+//! `hash_code` added. Every operation computes what Ethos computes with GMP
+//! in `util/integer.cpp` and `util/rational.h`, including rounding
+//! directions. This file has no dependency: Charon and Aeneas translate it,
+//! and the proofs of pathos are about what they write. It is written for
+//! that rather than for speed: recursion over linked lists of limbs,
+//! schoolbook multiplication, division bit by bit (by a single limb, with
+//! the machine's division), Euclid's gcd. The text of numbers (parsing,
+//! printing) is in `numtext.rs`, which is not translated.
 //!
-//! These wrap `malachite` so the library can be swapped (design decision 9).
-//! Every operation mirrors what Ethos does with GMP in `util/integer.cpp` and
-//! `util/rational.h`, including rounding directions.
+//! # Representation
+//!
+//! A [`Limbs`] list is a natural number written in base `2^32`, least
+//! significant limb first, in one of two ways:
+//!
+//! * ordinary: `d0 :: ds` stands for `d0 + 2^32 * ds`, and the empty list
+//!   for zero. Zero limbs at the end are allowed. The arithmetic (`nat_*`)
+//!   works on these.
+//! * bijective: `d0 :: ds` stands for `(d0 + 1) + 2^32 * ds`. Every natural
+//!   number has exactly one such list.
+//!
+//! An [`Integer`] holds a bijective list `mag` and a sign: it stands for
+//! `mag` when `negative` is false and for `-mag - 1` when it is true (Lean's
+//! `Int.ofNat` and `Int.negSucc`). So every value of the type is the only
+//! form of one integer: the derived `==` is equality of numbers, with no
+//! invariant to keep.
+//!
+//! A [`Rational`] is a numerator and a denominator. The functions here make
+//! them in lowest terms with a positive denominator, and every function that
+//! reads one is right for any pair (`n/0` stands for zero, as in Lean).
+//!
+//! Every function ends and none panics, except division by zero where the
+//! documentation says the divisor must not be zero.
 
 use std::cmp::Ordering;
-use std::fmt;
-use std::hash::{Hash, Hasher};
 
-use malachite_base::num::arithmetic::traits::{DivMod, Floor, ModPowerOf2, Pow, Sign};
-use malachite_base::num::basic::traits::{One, Zero};
-use malachite_base::num::conversion::traits::{FromStringBase, ToStringBase};
-use malachite_nz::integer::Integer as MInt;
-use malachite_q::Rational as MRat;
-
-/// A cheap multiply-rotate hash for `hash_code`: the hash only says where a
-/// search of the store's table of terms starts, and the search compares the
-/// numbers, so SipHash's protection against chosen collisions is not needed.
-#[derive(Default, Clone, Copy)]
-struct TermHasher(u64);
-impl std::hash::Hasher for TermHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        let (chunks, rest) = bytes.as_chunks::<8>();
-        for c in chunks {
-            self.add(u64::from_le_bytes(*c));
-        }
-        for &b in rest {
-            self.add(u64::from(b));
-        }
-    }
-    fn write_u8(&mut self, i: u8) {
-        self.add(u64::from(i))
-    }
-    fn write_u32(&mut self, i: u32) {
-        self.add(u64::from(i))
-    }
-    fn write_u64(&mut self, i: u64) {
-        self.add(i)
-    }
-    fn write_usize(&mut self, i: usize) {
-        self.add(i as u64)
-    }
+/// A list of 32-bit limbs, least significant first (see the module's text
+/// for the two ways a list stands for a number).
+#[derive(Clone, Eq)]
+pub(crate) enum Limbs {
+    Nil,
+    Cons(u32, Box<Limbs>),
 }
-impl TermHasher {
-    #[inline]
-    fn add(&mut self, w: u64) {
-        self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+
+/// Equality of the lists, written out: the derived one compares the boxes
+/// with `Box`'s `PartialEq`, which Aeneas has no model of.
+impl PartialEq for Limbs {
+    fn eq(&self, other: &Limbs) -> bool {
+        limbs_eq(self, other)
     }
 }
 
-/// An arbitrary-precision integer.
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub struct Integer(MInt);
+fn limbs_eq(a: &Limbs, b: &Limbs) -> bool {
+    match a {
+        Limbs::Nil => is_nil(b),
+        Limbs::Cons(x, xs) => match b {
+            Limbs::Nil => false,
+            Limbs::Cons(y, ys) => *x == *y && limbs_eq(xs, ys),
+        },
+    }
+}
+
+pub(crate) fn cons(d: u32, rest: Limbs) -> Limbs {
+    Limbs::Cons(d, Box::new(rest))
+}
+
+fn is_nil(a: &Limbs) -> bool {
+    match a {
+        Limbs::Nil => true,
+        Limbs::Cons(_, _) => false,
+    }
+}
+
+// Natural numbers as ordinary lists.
+
+/// Whether `a` is zero.
+pub(crate) fn nat_is_zero(a: &Limbs) -> bool {
+    match a {
+        Limbs::Nil => true,
+        Limbs::Cons(d, rest) => {
+            if *d == 0 {
+                nat_is_zero(rest)
+            } else {
+                false
+            }
+        }
+    }
+}
+
+/// `a` without its zero limbs at the end.
+pub(crate) fn nat_trim(a: &Limbs) -> Limbs {
+    match a {
+        Limbs::Nil => Limbs::Nil,
+        Limbs::Cons(d, rest) => {
+            let t = nat_trim(rest);
+            if *d == 0 && is_nil(&t) {
+                Limbs::Nil
+            } else {
+                cons(*d, t)
+            }
+        }
+    }
+}
+
+/// `a + b + carry`.
+pub(crate) fn nat_add(a: &Limbs, b: &Limbs, carry: u32) -> Limbs {
+    match a {
+        Limbs::Nil => match b {
+            Limbs::Nil => {
+                if carry == 0 {
+                    Limbs::Nil
+                } else {
+                    cons(carry, Limbs::Nil)
+                }
+            }
+            Limbs::Cons(y, ys) => {
+                let s = (*y as u64) + (carry as u64);
+                cons(s as u32, nat_add(a, ys, (s >> 32) as u32))
+            }
+        },
+        Limbs::Cons(x, xs) => {
+            let (y, ys) = match b {
+                Limbs::Nil => (0, b),
+                Limbs::Cons(y, ys) => (*y, &**ys),
+            };
+            let s = (*x as u64) + (y as u64) + (carry as u64);
+            cons(s as u32, nat_add(xs, ys, (s >> 32) as u32))
+        }
+    }
+}
+
+/// `a - b - borrow`, for `borrow` 0 or 1 and `a >= b + borrow`.
+pub(crate) fn nat_sub(a: &Limbs, b: &Limbs, borrow: u32) -> Limbs {
+    match a {
+        Limbs::Nil => Limbs::Nil,
+        Limbs::Cons(x, xs) => {
+            let (y, ys) = match b {
+                Limbs::Nil => (0, b),
+                Limbs::Cons(y, ys) => (*y, &**ys),
+            };
+            let x = *x as u64;
+            let need = (y as u64) + (borrow as u64);
+            if x >= need {
+                cons((x - need) as u32, nat_sub(xs, ys, 0))
+            } else {
+                cons((x + (1u64 << 32) - need) as u32, nat_sub(xs, ys, 1))
+            }
+        }
+    }
+}
+
+/// The order of `a` and `b`.
+pub(crate) fn nat_cmp(a: &Limbs, b: &Limbs) -> Ordering {
+    match a {
+        Limbs::Nil => {
+            if nat_is_zero(b) {
+                Ordering::Equal
+            } else {
+                Ordering::Less
+            }
+        }
+        Limbs::Cons(x, xs) => match b {
+            Limbs::Nil => {
+                if nat_is_zero(a) {
+                    Ordering::Equal
+                } else {
+                    Ordering::Greater
+                }
+            }
+            Limbs::Cons(y, ys) => match nat_cmp(xs, ys) {
+                Ordering::Equal => limb_cmp(*x, *y),
+                order => order,
+            },
+        },
+    }
+}
+
+/// Whether `a < b`.
+pub(crate) fn nat_lt(a: &Limbs, b: &Limbs) -> bool {
+    match nat_cmp(a, b) {
+        Ordering::Less => true,
+        Ordering::Equal | Ordering::Greater => false,
+    }
+}
+
+fn limb_cmp(x: u32, y: u32) -> Ordering {
+    if x < y {
+        Ordering::Less
+    } else if x == y {
+        Ordering::Equal
+    } else {
+        Ordering::Greater
+    }
+}
+
+/// `a * y + carry`.
+pub(crate) fn nat_mul_limb(a: &Limbs, y: u32, carry: u32) -> Limbs {
+    match a {
+        Limbs::Nil => {
+            if carry == 0 {
+                Limbs::Nil
+            } else {
+                cons(carry, Limbs::Nil)
+            }
+        }
+        Limbs::Cons(x, xs) => {
+            let t = (*x as u64) * (y as u64) + (carry as u64);
+            cons(t as u32, nat_mul_limb(xs, y, (t >> 32) as u32))
+        }
+    }
+}
+
+/// `a * b`, by schoolbook multiplication.
+pub(crate) fn nat_mul(a: &Limbs, b: &Limbs) -> Limbs {
+    match a {
+        Limbs::Nil => Limbs::Nil,
+        Limbs::Cons(x, xs) => {
+            let high = nat_mul(xs, b);
+            nat_add(&nat_mul_limb(b, *x, 0), &cons(0, high), 0)
+        }
+    }
+}
+
+/// `a ^ e`, by squaring.
+pub(crate) fn nat_pow(a: &Limbs, e: u32) -> Limbs {
+    if e == 0 {
+        cons(1, Limbs::Nil)
+    } else {
+        let h = nat_pow(a, e / 2);
+        let h2 = nat_trim(&nat_mul(&h, &h));
+        if e % 2 == 1 {
+            nat_trim(&nat_mul(&h2, a))
+        } else {
+            h2
+        }
+    }
+}
+
+/// The quotient and the remainder of `a` divided by the limb `y`, which
+/// must not be zero.
+pub(crate) fn nat_divmod_limb(a: &Limbs, y: u32) -> (Limbs, u32) {
+    match a {
+        Limbs::Nil => (Limbs::Nil, 0),
+        Limbs::Cons(x, xs) => {
+            let (q, r) = nat_divmod_limb(xs, y);
+            let t = (r as u64) * (1u64 << 32) + (*x as u64);
+            (cons((t / (y as u64)) as u32, q), (t % (y as u64)) as u32)
+        }
+    }
+}
+
+/// A limb of a long division: for `n < 2^k * b`, the `q < 2^k` and the
+/// `r < b` with `n = q * b + r`, found bit by bit from bit `k - 1` down
+/// (and done once `n < b`), `q` added to `acc`.
+fn nat_div_bits(n: Limbs, b: &Limbs, k: u32, acc: u32) -> (u32, Limbs) {
+    if k == 0 || nat_lt(&n, b) {
+        (acc, n)
+    } else {
+        let i = k - 1;
+        let shifted = nat_mul_limb(b, 1u32 << i, 0);
+        if nat_lt(&n, &shifted) {
+            nat_div_bits(n, b, i, acc)
+        } else {
+            nat_div_bits(nat_sub(&n, &shifted, 0), b, i, acc + (1u32 << i))
+        }
+    }
+}
+
+/// Long division by `b`, which must not be zero: the quotient and the
+/// remainder, a limb of the quotient at a time from the most significant.
+fn nat_divmod_long(a: &Limbs, b: &Limbs) -> (Limbs, Limbs) {
+    match a {
+        Limbs::Nil => (Limbs::Nil, Limbs::Nil),
+        Limbs::Cons(x, xs) => {
+            let (q, r) = nat_divmod_long(xs, b);
+            let (d, r2) = nat_div_bits(cons(*x, nat_trim(&r)), b, 32, 0);
+            (cons(d, q), r2)
+        }
+    }
+}
+
+/// The quotient and the remainder of `a` divided by `b`, which must not be
+/// zero: by the machine's division when `b` is one limb.
+pub(crate) fn nat_divmod(a: &Limbs, b: &Limbs) -> (Limbs, Limbs) {
+    let bt = nat_trim(b);
+    match &bt {
+        Limbs::Cons(y, ys) => {
+            if is_nil(ys) {
+                let (q, r) = nat_divmod_limb(a, *y);
+                (q, cons(r, Limbs::Nil))
+            } else {
+                nat_divmod_long(a, &bt)
+            }
+        }
+        Limbs::Nil => nat_divmod_long(a, &bt),
+    }
+}
+
+/// The greatest common divisor, by Euclid's algorithm.
+pub(crate) fn nat_gcd(a: &Limbs, b: &Limbs) -> Limbs {
+    if nat_is_zero(b) {
+        nat_trim(a)
+    } else {
+        let (_, r) = nat_divmod(a, b);
+        nat_gcd(b, &r)
+    }
+}
+
+/// `n` zero limbs, then `a`: `a * 2^(32 n)`.
+fn nat_shift_limbs(n: u32, a: Limbs) -> Limbs {
+    if n == 0 {
+        a
+    } else {
+        cons(0, nat_shift_limbs(n - 1, a))
+    }
+}
+
+/// `a` without its `n` lowest limbs: `a / 2^(32 n)`.
+fn nat_drop_limbs(n: u32, a: &Limbs) -> Limbs {
+    if n == 0 {
+        a.clone()
+    } else {
+        match a {
+            Limbs::Nil => Limbs::Nil,
+            Limbs::Cons(_, xs) => nat_drop_limbs(n - 1, xs),
+        }
+    }
+}
+
+/// `a * 2^k`.
+pub(crate) fn nat_shl(a: &Limbs, k: u32) -> Limbs {
+    nat_shift_limbs(k / 32, nat_mul_limb(a, 1u32 << (k % 32), 0))
+}
+
+/// `a / 2^k`, rounded down.
+pub(crate) fn nat_shr(a: &Limbs, k: u32) -> Limbs {
+    let (q, _) = nat_divmod_limb(&nat_drop_limbs(k / 32, a), 1u32 << (k % 32));
+    q
+}
+
+/// `a mod 2^k`.
+pub(crate) fn nat_low_bits(a: &Limbs, k: u64) -> Limbs {
+    if k == 0 {
+        Limbs::Nil
+    } else {
+        match a {
+            Limbs::Nil => Limbs::Nil,
+            Limbs::Cons(x, xs) => {
+                if k >= 32 {
+                    cons(*x, nat_low_bits(xs, k - 32))
+                } else {
+                    cons(*x & ((1u32 << (k as u32)) - 1), Limbs::Nil)
+                }
+            }
+        }
+    }
+}
+
+/// `2^k - 1`.
+pub(crate) fn nat_ones(k: u64) -> Limbs {
+    if k == 0 {
+        Limbs::Nil
+    } else if k >= 32 {
+        cons(u32::MAX, nat_ones(k - 32))
+    } else {
+        cons((1u32 << (k as u32)) - 1, Limbs::Nil)
+    }
+}
+
+/// The bitwise operation `op` of `a` and `b`, limb by limb: 0 is and, 1 is
+/// or, 2 is xor, and any other is `a` and not `b`.
+pub(crate) fn nat_bitwise(op: u8, a: &Limbs, b: &Limbs) -> Limbs {
+    match a {
+        Limbs::Nil => match b {
+            Limbs::Nil => Limbs::Nil,
+            Limbs::Cons(y, ys) => cons(limb_bitwise(op, 0, *y), nat_bitwise(op, a, ys)),
+        },
+        Limbs::Cons(x, xs) => {
+            let (y, ys) = match b {
+                Limbs::Nil => (0, b),
+                Limbs::Cons(y, ys) => (*y, &**ys),
+            };
+            cons(limb_bitwise(op, *x, y), nat_bitwise(op, xs, ys))
+        }
+    }
+}
+
+fn limb_bitwise(op: u8, x: u32, y: u32) -> u32 {
+    if op == 0 {
+        x & y
+    } else if op == 1 {
+        x | y
+    } else if op == 2 {
+        x ^ y
+    } else {
+        x & !y
+    }
+}
+
+// Between the two ways of writing a natural number.
+
+/// The ordinary list of `n + carry`, for a bijective list `n` and `carry`
+/// 0 or 1.
+pub(crate) fn bij_to_nat(n: &Limbs, carry: u32) -> Limbs {
+    match n {
+        Limbs::Nil => {
+            if carry == 0 {
+                Limbs::Nil
+            } else {
+                cons(carry, Limbs::Nil)
+            }
+        }
+        Limbs::Cons(d, ds) => {
+            let t = (*d as u64) + 1 + (carry as u64);
+            cons(t as u32, bij_to_nat(ds, (t >> 32) as u32))
+        }
+    }
+}
+
+/// The bijective list of `a - borrow`, for an ordinary list `a` without
+/// zero limbs at the end, `borrow` 0 or 1, and `a >= borrow`.
+pub(crate) fn nat_to_bij(a: &Limbs, borrow: u32) -> Limbs {
+    match a {
+        Limbs::Nil => Limbs::Nil,
+        Limbs::Cons(d, ds) => {
+            if is_nil(ds) && *d == borrow {
+                Limbs::Nil
+            } else if *d > borrow {
+                cons(*d - borrow - 1, nat_to_bij(ds, 0))
+            } else {
+                let t = (*d as u64) + (1u64 << 32) - (borrow as u64) - 1;
+                cons(t as u32, nat_to_bij(ds, 1))
+            }
+        }
+    }
+}
+
+/// An arbitrary-precision integer (see the module's text).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Integer {
+    pub(crate) negative: bool,
+    pub(crate) mag: Limbs,
+}
+
+/// The integer `-a` if `negative`, else `a`, for an ordinary list `a`.
+pub(crate) fn int_of_abs(negative: bool, a: &Limbs) -> Integer {
+    let t = nat_trim(a);
+    if negative && !is_nil(&t) {
+        Integer { negative: true, mag: nat_to_bij(&t, 1) }
+    } else {
+        Integer { negative: false, mag: nat_to_bij(&t, 0) }
+    }
+}
+
+/// The integer `-a - 1` if `negative`, else `a`, for an ordinary list `a`.
+fn int_of_nat(negative: bool, a: &Limbs) -> Integer {
+    Integer { negative, mag: nat_to_bij(&nat_trim(a), 0) }
+}
+
+/// The absolute value, as an ordinary list.
+pub(crate) fn int_abs(a: &Integer) -> Limbs {
+    bij_to_nat(&a.mag, if a.negative { 1 } else { 0 })
+}
+
+/// The `n` of `n` or of `-n - 1`, as an ordinary list.
+fn int_nat(a: &Integer) -> Limbs {
+    bij_to_nat(&a.mag, 0)
+}
+
+fn hash_limbs(a: &Limbs, h: u64) -> u64 {
+    match a {
+        Limbs::Nil => h,
+        Limbs::Cons(x, xs) => {
+            hash_limbs(xs, (h.rotate_left(5) ^ (*x as u64)).wrapping_mul(0x517c_c1b7_2722_0a95))
+        }
+    }
+}
 
 impl Integer {
     /// A hash of the number: equal numbers have equal hashes.
     pub fn hash_code(&self) -> u64 {
-        let mut h = TermHasher::default();
-        self.0.hash(&mut h);
-        h.finish()
+        hash_limbs(&self.mag, if self.negative { 0x9e37_79b9 } else { 0 })
     }
 
     pub fn zero() -> Integer {
-        Integer(MInt::ZERO)
+        Integer { negative: false, mag: Limbs::Nil }
     }
 
     pub fn one() -> Integer {
-        Integer(MInt::ONE)
-    }
-
-    /// Parses an optionally negated string of digits in `base` (2, 10 or 16).
-    /// Returns `None` where GMP would reject the string.
-    pub fn parse(s: &str, base: u8) -> Option<Integer> {
-        if s.is_empty() || s == "-" {
-            return None;
-        }
-        MInt::from_string_base(base, s).map(Integer)
+        Integer { negative: false, mag: cons(0, Limbs::Nil) }
     }
 
     /// The sign: -1, 0 or 1.
     pub fn sgn(&self) -> i32 {
-        match self.0.sign() {
-            Ordering::Less => -1,
-            Ordering::Equal => 0,
-            Ordering::Greater => 1,
+        if self.negative {
+            -1
+        } else if is_nil(&self.mag) {
+            0
+        } else {
+            1
         }
     }
 
     pub fn neg(&self) -> Integer {
-        Integer(-&self.0)
+        int_of_abs(!self.negative, &int_abs(self))
     }
 
     pub fn add(&self, y: &Integer) -> Integer {
-        Integer(&self.0 + &y.0)
+        let a = int_abs(self);
+        let b = int_abs(y);
+        if self.negative == y.negative {
+            int_of_abs(self.negative, &nat_add(&a, &b, 0))
+        } else if nat_lt(&a, &b) {
+            int_of_abs(y.negative, &nat_sub(&b, &a, 0))
+        } else {
+            int_of_abs(self.negative, &nat_sub(&a, &b, 0))
+        }
     }
 
     pub fn mul(&self, y: &Integer) -> Integer {
-        Integer(&self.0 * &y.0)
+        int_of_abs(self.negative != y.negative, &nat_mul(&int_abs(self), &int_abs(y)))
     }
 
     pub fn pow(&self, exp: u32) -> Integer {
-        Integer((&self.0).pow(u64::from(exp)))
+        int_of_abs(self.negative && exp % 2 == 1, &nat_pow(&int_abs(self), exp))
     }
 
+    /// The bitwise operations are those of two's complement with infinitely
+    /// many sign bits, as `mpz_ior`, `mpz_and`, `mpz_xor` and `mpz_com`.
+    /// With a negative number written `-m - 1`, which is `!m`, they follow
+    /// from De Morgan's laws (as Lean's `Int.lor`, `Int.land` and `Int.xor`
+    /// are defined).
     pub fn bitwise_or(&self, y: &Integer) -> Integer {
-        Integer(&self.0 | &y.0)
+        let m = int_nat(self);
+        let n = int_nat(y);
+        if !self.negative && !y.negative {
+            int_of_nat(false, &nat_bitwise(1, &m, &n))
+        } else if !self.negative {
+            int_of_nat(true, &nat_bitwise(3, &n, &m))
+        } else if !y.negative {
+            int_of_nat(true, &nat_bitwise(3, &m, &n))
+        } else {
+            int_of_nat(true, &nat_bitwise(0, &m, &n))
+        }
     }
 
     pub fn bitwise_and(&self, y: &Integer) -> Integer {
-        Integer(&self.0 & &y.0)
+        let m = int_nat(self);
+        let n = int_nat(y);
+        if !self.negative && !y.negative {
+            int_of_nat(false, &nat_bitwise(0, &m, &n))
+        } else if !self.negative {
+            int_of_nat(false, &nat_bitwise(3, &m, &n))
+        } else if !y.negative {
+            int_of_nat(false, &nat_bitwise(3, &n, &m))
+        } else {
+            int_of_nat(true, &nat_bitwise(1, &m, &n))
+        }
     }
 
     pub fn bitwise_xor(&self, y: &Integer) -> Integer {
-        Integer(&self.0 ^ &y.0)
+        let m = int_nat(self);
+        let n = int_nat(y);
+        int_of_nat(self.negative != y.negative, &nat_bitwise(2, &m, &n))
     }
 
-    /// Two's complement negation of all bits, as `mpz_com`.
+    /// Two's complement negation of all bits, as `mpz_com`: `-a - 1`.
     pub fn bitwise_not(&self) -> Integer {
-        Integer(!&self.0)
+        Integer { negative: !self.negative, mag: self.mag.clone() }
     }
 
     pub fn multiply_by_pow2(&self, pow: u32) -> Integer {
-        Integer(&self.0 << u64::from(pow))
+        int_of_abs(self.negative, &nat_shl(&int_abs(self), pow))
     }
 
     /// The remainder of the floor division by `2^exp`; never negative.
     pub fn mod_by_pow2(&self, exp: u32) -> Integer {
-        Integer(MInt::from((&self.0).mod_power_of_2(u64::from(exp))))
+        int_mod_pow2(self, exp as u64)
     }
 
     /// Bits `low .. low + bit_count` of the value, as a non-negative integer.
     pub fn extract_bit_range(&self, bit_count: u32, low: u32) -> Integer {
-        let high = u64::from(low) + u64::from(bit_count);
-        let rem = MInt::from((&self.0).mod_power_of_2(high));
-        Integer(rem >> u64::from(low))
+        let rem = int_mod_pow2(self, (low as u64) + (bit_count as u64));
+        int_of_abs(false, &nat_shr(&int_abs(&rem), low))
     }
 
     /// The value `2^amount - 1` shifted left by `size`, or-ed into `self`.
     pub fn one_extend(&self, size: u32, amount: u32) -> Integer {
-        let ones = (MInt::ONE << u64::from(amount)) - MInt::ONE;
-        Integer(&self.0 | (ones << u64::from(size)))
+        self.bitwise_or(&int_of_abs(false, &nat_shl(&nat_ones(amount as u64), size)))
     }
 
     /// The quotient rounded towards negative infinity. `y` must be non-zero.
     pub fn floor_div_quotient(&self, y: &Integer) -> Integer {
-        Integer((&self.0).div_mod(&y.0).0)
+        int_floor_div(self, y).0
     }
 
     /// The remainder of the floor division. `y` must be non-zero.
     pub fn floor_div_remainder(&self, y: &Integer) -> Integer {
-        Integer((&self.0).div_mod(&y.0).1)
+        int_floor_div(self, y).1
     }
 
     /// Euclidean division: the remainder is never negative. `y` must be
     /// non-zero.
     pub fn euclidean_qr(&self, y: &Integer) -> (Integer, Integer) {
-        let (mut q, mut r) = (&self.0).div_mod(&y.0);
-        // The floor remainder is negative only when `y` is negative.
-        if r.sign() == Ordering::Less {
-            q += MInt::ONE;
-            r -= &y.0;
+        let a = int_abs(self);
+        let b = int_abs(y);
+        let (q, r) = nat_divmod(&a, &b);
+        if !self.negative || nat_is_zero(&r) {
+            (int_of_abs(self.negative != y.negative, &q), int_of_abs(false, &r))
+        } else {
+            (
+                int_of_abs(!y.negative, &nat_add(&q, &Limbs::Nil, 1)),
+                int_of_abs(false, &nat_sub(&b, &r, 0)),
+            )
         }
-        (Integer(q), Integer(r))
     }
 
     pub fn fits_u32(&self) -> bool {
-        u32::try_from(&self.0).is_ok()
+        if self.negative {
+            false
+        } else {
+            match &self.mag {
+                Limbs::Nil => true,
+                Limbs::Cons(d, ds) => is_nil(ds) && *d < u32::MAX,
+            }
+        }
     }
 
-    /// The value as a `u32`. Meaningful only when [`Integer::fits_u32`].
+    /// The value as a `u32`; 0 when it is not one.
     pub fn to_u32(&self) -> u32 {
-        u32::try_from(&self.0).unwrap_or(0)
+        if self.negative {
+            0
+        } else {
+            match &self.mag {
+                Limbs::Nil => 0,
+                Limbs::Cons(d, ds) => {
+                    if is_nil(ds) && *d < u32::MAX {
+                        *d + 1
+                    } else {
+                        0
+                    }
+                }
+            }
+        }
     }
+}
 
-    pub fn to_string_base(&self, base: u8) -> String {
-        self.0.to_string_base(base)
+/// `a mod 2^k`, the remainder of the floor division, which is never
+/// negative.
+fn int_mod_pow2(a: &Integer, k: u64) -> Integer {
+    let low = nat_low_bits(&int_abs(a), k);
+    if !a.negative || nat_is_zero(&low) {
+        int_of_abs(false, &low)
+    } else {
+        // 2^k - low = (2^k - 1) - (low - 1), for 0 < low < 2^k.
+        int_of_abs(false, &nat_sub(&nat_ones(k), &nat_sub(&low, &Limbs::Nil, 1), 0))
+    }
+}
+
+/// Floor division: the quotient rounded towards negative infinity, and the
+/// remainder, which has the sign of `y`. `y` must be non-zero.
+fn int_floor_div(x: &Integer, y: &Integer) -> (Integer, Integer) {
+    let a = int_abs(x);
+    let b = int_abs(y);
+    let (q, r) = nat_divmod(&a, &b);
+    if x.negative == y.negative || nat_is_zero(&r) {
+        (int_of_abs(x.negative != y.negative, &q), int_of_abs(y.negative, &r))
+    } else {
+        (
+            int_of_abs(true, &nat_add(&q, &Limbs::Nil, 1)),
+            int_of_abs(y.negative, &nat_sub(&b, &r, 0)),
+        )
+    }
+}
+
+impl PartialOrd for Integer {
+    fn partial_cmp(&self, other: &Integer) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Integer {
+    fn cmp(&self, other: &Integer) -> Ordering {
+        int_cmp(self, other)
+    }
+}
+
+/// The order of the numbers.
+fn int_cmp(a: &Integer, b: &Integer) -> Ordering {
+    if a.negative != b.negative {
+        if a.negative {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        }
+    } else if a.negative {
+        bij_cmp(&b.mag, &a.mag)
+    } else {
+        bij_cmp(&a.mag, &b.mag)
+    }
+}
+
+/// The order of two bijective lists: a longer list is a larger number, and
+/// lists of one length compare from the most significant limb.
+fn bij_cmp(a: &Limbs, b: &Limbs) -> Ordering {
+    match a {
+        Limbs::Nil => {
+            if is_nil(b) {
+                Ordering::Equal
+            } else {
+                Ordering::Less
+            }
+        }
+        Limbs::Cons(x, xs) => match b {
+            Limbs::Nil => Ordering::Greater,
+            Limbs::Cons(y, ys) => match bij_cmp(xs, ys) {
+                Ordering::Equal => limb_cmp(*x, *y),
+                order => order,
+            },
+        },
     }
 }
 
 impl From<u32> for Integer {
     fn from(v: u32) -> Integer {
-        Integer(MInt::from(v))
+        if v == 0 {
+            Integer::zero()
+        } else {
+            Integer { negative: false, mag: cons(v - 1, Limbs::Nil) }
+        }
     }
 }
 
 impl From<u64> for Integer {
     fn from(v: u64) -> Integer {
-        Integer(MInt::from(v))
+        int_of_abs(false, &cons(v as u32, cons((v >> 32) as u32, Limbs::Nil)))
     }
 }
 
 impl From<usize> for Integer {
     fn from(v: usize) -> Integer {
-        Integer(MInt::from(v))
+        Integer::from(v as u64)
     }
 }
 
-impl fmt::Display for Integer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0)
-    }
+/// An arbitrary-precision rational (see the module's text).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Rational {
+    pub(crate) numer: Integer,
+    pub(crate) denom: Integer,
 }
 
-/// An arbitrary-precision rational, always in lowest terms.
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub struct Rational(MRat);
+/// `n / d` in lowest terms, or zero when `d` is zero.
+fn rat_of(n: &Integer, d: &Integer) -> Rational {
+    match Rational::from_integers(n, d) {
+        Some(r) => r,
+        None => Rational { numer: Integer::zero(), denom: Integer::one() },
+    }
+}
 
 impl Rational {
     /// A hash of the number: equal numbers have equal hashes.
     pub fn hash_code(&self) -> u64 {
-        let mut h = TermHasher::default();
-        self.0.hash(&mut h);
-        h.finish()
+        let h = hash_limbs(&self.numer.mag, if self.numer.negative { 0x9e37_79b9 } else { 0 });
+        hash_limbs(&self.denom.mag, h ^ 0x7f4a_7c15)
     }
 
     /// `n / d`, or `None` when `d` is zero.
     pub fn from_integers(n: &Integer, d: &Integer) -> Option<Rational> {
         if d.sgn() == 0 {
-            return None;
+            None
+        } else {
+            let a = int_abs(n);
+            let b = int_abs(d);
+            let g = nat_gcd(&a, &b);
+            let (qa, _) = nat_divmod(&a, &g);
+            let (qb, _) = nat_divmod(&b, &g);
+            Some(Rational {
+                numer: int_of_abs(n.negative != d.negative, &qa),
+                denom: int_of_abs(false, &qb),
+            })
         }
-        Some(Rational(MRat::from_integers_ref(&n.0, &d.0)))
     }
 
     /// The numerator of the number in lowest terms, with its sign.
     pub fn numerator(&self) -> Integer {
-        let n = MInt::from(self.0.numerator_ref());
-        Integer(if self.0.sign() == Ordering::Less { -n } else { n })
+        rat_of(&self.numer, &self.denom).numer
     }
 
     /// The denominator of the number in lowest terms, which is positive.
     pub fn denominator(&self) -> Integer {
-        Integer(MInt::from(self.0.denominator_ref()))
+        rat_of(&self.numer, &self.denom).denom
     }
 
     pub fn from_integer(n: &Integer) -> Rational {
-        Rational(MRat::from(&n.0))
-    }
-
-    /// Parses `<integer>` or `<integer>/<integer>`.
-    pub fn parse(s: &str) -> Option<Rational> {
-        match s.split_once('/') {
-            Some((n, d)) => {
-                Rational::from_integers(&Integer::parse(n, 10)?, &Integer::parse(d, 10)?)
-            }
-            None => Some(Rational::from_integer(&Integer::parse(s, 10)?)),
-        }
+        Rational { numer: n.clone(), denom: Integer::one() }
     }
 
     pub fn sgn(&self) -> i32 {
-        match self.0.sign() {
-            Ordering::Less => -1,
-            Ordering::Equal => 0,
-            Ordering::Greater => 1,
-        }
+        self.numer.sgn() * self.denom.sgn()
     }
 
     pub fn floor(&self) -> Integer {
-        Integer((&self.0).floor())
+        let r = rat_of(&self.numer, &self.denom);
+        int_floor_div(&r.numer, &r.denom).0
     }
 
     pub fn neg(&self) -> Rational {
-        Rational(-&self.0)
+        rat_of(&self.numer.neg(), &self.denom)
     }
 
     pub fn add(&self, y: &Rational) -> Rational {
-        Rational(&self.0 + &y.0)
+        let a = rat_of(&self.numer, &self.denom);
+        let b = rat_of(&y.numer, &y.denom);
+        rat_of(
+            &a.numer.mul(&b.denom).add(&b.numer.mul(&a.denom)),
+            &a.denom.mul(&b.denom),
+        )
     }
 
     pub fn mul(&self, y: &Rational) -> Rational {
-        Rational(&self.0 * &y.0)
+        rat_of(&self.numer.mul(&y.numer), &self.denom.mul(&y.denom))
     }
 
     /// `self / y`. `y` must be non-zero.
     pub fn div(&self, y: &Rational) -> Rational {
-        Rational(&self.0 / &y.0)
+        rat_of(&self.numer.mul(&y.denom), &self.denom.mul(&y.numer))
     }
 
     pub fn pow(&self, exp: u32) -> Rational {
-        Rational((&self.0).pow(u64::from(exp)))
-    }
-
-}
-
-impl fmt::Display for Rational {
-    /// Prints `n/d`, with the denominator even when it is 1, as Ethos does.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0.sign() == Ordering::Less {
-            f.write_str("-")?;
-        }
-        write!(f, "{}/{}", self.0.numerator_ref(), self.0.denominator_ref())
+        rat_of(&self.numer.pow(exp), &self.denom.pow(exp))
     }
 }
 

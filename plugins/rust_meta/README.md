@@ -4,8 +4,10 @@
 checker for use by Pathos. It compiles the entire checking loop, including
 rule programs, typing, assumptions, premise lookup, `step-pop`, command
 invocation and the final closed-refutation test. It emits no proof parser.
-The generated crate depends only on the same pinned Malachite packages as
-Pathos, with the runtime copied into the artifact.
+The generated crate has no dependency: the runtime, copied into the
+artifact, has its own arbitrary-precision numbers (`num.rs`, on lists of
+32-bit limbs). `test/num_diff` tests them against Malachite, which the
+runtime used before (`cargo test --release --locked` there).
 
 Generate a checker from a signature:
 
@@ -199,11 +201,12 @@ one development. Aeneas needs two options:
 - `-max-heartbeats` above its default, for large groups of functions that
   call each other, which Lean elaborates as one definition.
 
-Two parts of the runtime are not translated, and their functions are
-axioms of the Lean: `num.rs`, the integers and rationals over Malachite;
-and of `front.rs`, which holds what works on text for the program around
-the checker, the one pure function the checking code calls
-(`constant_name`). Literals and numerals are built as values.
+One part of the runtime is not translated, and its functions are axioms
+of the Lean: `front.rs`, which holds what works on text for the program
+around the checker (with the text of numbers, `numtext.rs`). The checking
+code calls one pure function of it (`constant_name`). Literals and
+numerals are built as values. `num.rs`, the integers and rationals, is
+translated.
 
 The intended store relation maps each handle to its Logos term or native
 field. Its obligations are constructor/view correctness, monotone extension
