@@ -691,7 +691,9 @@ impl Store {
     fn construct_binary(&mut self, w: Term, v: Term) -> CheckResult<Term> {
         let w = self.raw_int(w)?;
         let v = self.raw_int(v)?;
-        if !w.fits_u32() {
+        // the width is checked before the value is cut to it, which takes
+        // time and space in the width
+        if !w.fits_u32() || u64::from(w.to_u32()) > self.limits.bits {
             return Err(CheckError::Limit);
         }
         self.literal(Lit::Binary(BitVec::new(w.to_u32(), &v)))

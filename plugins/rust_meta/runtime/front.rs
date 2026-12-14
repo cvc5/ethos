@@ -14,7 +14,7 @@ mod names;
 mod numtext;
 
 use crate::{
-    BitVec, CHECKER_STACK_SIZE, CheckError, CheckResult, Constructor, EoString, Lit,
+    BitVec, CHECKER_STACK_SIZE, CheckError, CheckResult, Constructor, EoString, Limits, Lit,
     MAX_CODE_POINT, Store, Term, TermData, Verdict,
 };
 use std::fmt::{self, Write};
@@ -93,6 +93,29 @@ impl Store {
     /// side conditions.
     pub fn check_proof(&mut self, assumptions: Term, commands: Term) -> CheckResult<Verdict> {
         with_checker_stack(|| self.check_proof_inner(assumptions, commands))
+    }
+}
+
+impl Limits {
+    /// Whether the number written `s` in `base` (2, 10 or 16, after an
+    /// optional sign) surely has more binary digits than `bits`, so that
+    /// the store would refuse it: from its number of digits, leading zeros
+    /// aside. A program that reads numbers from untrusted text asks this
+    /// before `Integer::parse`, whose time is quadratic in the length.
+    pub fn digits_past_bits(&self, s: &str, base: u8) -> bool {
+        let digits = s.trim_start_matches(['-', '+']).trim_start_matches('0');
+        // a number of `n > 0` digits is at least `base^(n - 1)`, which has
+        // more than `(n - 1) * log2(base)` binary digits: in tenths of a
+        // digit, `log2(10) > 3.3`
+        let tenths: u64 = match base {
+            2 => 10,
+            16 => 40,
+            _ => 33,
+        };
+        match (digits.len() as u64).checked_sub(1) {
+            None => false,
+            Some(n) => n.saturating_mul(tenths) / 10 + 1 > self.bits,
+        }
     }
 }
 

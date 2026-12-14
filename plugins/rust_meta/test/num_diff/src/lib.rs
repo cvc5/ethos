@@ -207,6 +207,7 @@ mod tests {
             &theirs.denominator(),
         );
         assert_eq!(ours.to_string(), theirs.to_string(), "{label}: text");
+        assert_eq!(ours.bits(), theirs.bits(), "{label}: bits");
     }
 
     /// Runs every binary and unary operation on `x` and `y`.
@@ -365,6 +366,78 @@ mod tests {
         }
     }
 
+    /// The number an ordinary list stands for.
+    fn nat_val(a: &Limbs) -> Natural {
+        let mut v = Natural::ZERO;
+        for d in limbs_of(a).iter().rev() {
+            v = (v << 32u64) + Natural::from(*d);
+        }
+        v
+    }
+
+    /// The ordinary limbs of `|x|`, and `extra` zero limbs after them.
+    fn abs_list(x: &MInt, extra: u64) -> Limbs {
+        let mut ds = Vec::new();
+        for l in x.unsigned_abs_ref().to_limbs_asc() {
+            ds.push(l as u32);
+            ds.push((l >> 32) as u32);
+        }
+        while ds.last() == Some(&0) {
+            ds.pop();
+        }
+        for _ in 0..extra {
+            ds.push(0);
+        }
+        list(&ds)
+    }
+
+    /// The gcd (the binary one past `2^64`), by `nat_gcd` itself, on lists
+    /// with zero limbs at the end too, and through `from_integers`: common
+    /// factors of two of whole limbs and of bits, consecutive Fibonacci
+    /// numbers (Euclid's worst case), multiples of a common factor, equal
+    /// numbers and zero.
+    #[test]
+    fn gcd_of_long_numbers() {
+        use malachite_base::num::arithmetic::traits::Gcd;
+        let mut rng = Rng(0x0067_cd00);
+        let mut pairs: Vec<(MInt, MInt)> = Vec::new();
+        let (mut f0, mut f1) = (MInt::ZERO, MInt::ONE);
+        for i in 0..3000 {
+            let f2 = &f0 + &f1;
+            f0 = f1;
+            f1 = f2;
+            if i % 250 == 0 {
+                pairs.push((f0.clone(), f1.clone()));
+                pairs.push((&f0 << 100u64, &f1 << 37u64));
+            }
+        }
+        for _ in 0..3000 {
+            let g = rng.int(3);
+            let a = (&g * rng.int(4)) << rng.below(200);
+            let b = (&g * rng.int(4)) << rng.below(200);
+            pairs.push((a, b));
+        }
+        let big = two_pow(300) + MInt::ONE;
+        pairs.push((big.clone(), big.clone()));
+        pairs.push((big.clone(), MInt::ZERO));
+        pairs.push((two_pow(1000), two_pow(999)));
+        for (a, b) in pairs {
+            for (x, y) in [(&a, &b), (&b, &a)] {
+                let want = x.unsigned_abs_ref().gcd(y.unsigned_abs_ref());
+                for extra in [0, 2] {
+                    let g = num::nat_gcd(&abs_list(x, extra), &abs_list(y, 1));
+                    assert_eq!(nat_val(&g), want, "gcd {x} {y}");
+                    assert_ne!(limbs_of(&g).last(), Some(&0), "gcd {x} {y}: trimmed");
+                }
+                if *y != 0 {
+                    let ours = Rational::from_integers(&of_m(x), &of_m(y)).unwrap();
+                    let theirs = r::Rational::from_integers(&ref_of(x), &ref_of(y)).unwrap();
+                    check_rat(&format!("{x}/{y}"), &ours, &theirs);
+                }
+            }
+        }
+    }
+
     #[test]
     fn conversions() {
         let mut rng = Rng(42);
@@ -478,7 +551,12 @@ mod tests {
             &ra.denominator(),
         );
         assert_eq!(a.sgn(), ra.sgn(), "sgn {l}");
-        assert_eq!(a.bits(), ra.bits(), "bits {l}");
+        // the bits of the fields, which are those in lowest terms when the
+        // fields are (as `check_rat` checks of every result), and no fewer
+        // when they are not (but `n/0`, which stands for `0/1`)
+        if a.denom.sgn() != 0 {
+            assert!(a.bits() >= ra.bits(), "bits {l}");
+        }
         check(&format!("floor {l}"), &a.floor(), &ra.floor());
         check_rat(&format!("neg {l}"), &a.neg(), &ra.neg());
         check_rat(&format!("add {l}"), &a.add(b), &ra.add(rb));

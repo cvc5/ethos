@@ -8,7 +8,7 @@
 //! and the proofs of pathos are about what they write. It is written for
 //! that rather than for speed: recursion over linked lists of limbs,
 //! schoolbook multiplication, division bit by bit (by a single limb, with
-//! the machine's division), Euclid's gcd; with the machine's division and
+//! the machine's division), the binary gcd; with the machine's division and
 //! gcd on 64-bit words when the numbers are less than `2^64`. The text of numbers (parsing,
 //! printing) is in `numtext.rs`, which is not translated.
 //!
@@ -397,19 +397,125 @@ fn small_gcd(a: &Limbs, b: &Limbs) -> Option<Limbs> {
     }
 }
 
-/// The greatest common divisor, by Euclid's algorithm: on words once `a`
-/// and `b` are less than `2^64`.
+/// The greatest common divisor: on words when `a` and `b` are less than
+/// `2^64`, else by the binary algorithm (`nat_binary_gcd`).
 pub(crate) fn nat_gcd(a: &Limbs, b: &Limbs) -> Limbs {
     match small_gcd(a, b) {
         Some(g) => g,
-        None => {
-            if nat_is_zero(b) {
-                nat_trim(a)
-            } else {
-                let (_, r) = nat_divmod(a, b);
-                nat_gcd(b, &r)
+        None => nat_binary_gcd(a, b),
+    }
+}
+
+/// The greatest common divisor by the binary algorithm: the factors of two
+/// `a` and `b` have in common are set aside (a limb of zeros at a time,
+/// then the bits of a limb), and the rest is `nat_odd_gcd`'s. Its time is
+/// quadratic in the length of the numbers, where Euclid's with this
+/// division is cubic, and it recurses once per limb of zeros at most.
+fn nat_binary_gcd(a: &Limbs, b: &Limbs) -> Limbs {
+    if nat_is_zero(a) {
+        nat_trim(b)
+    } else if nat_is_zero(b) {
+        nat_trim(a)
+    } else {
+        match a {
+            Limbs::Nil => nat_trim(b),
+            Limbs::Cons(x, xs) => match b {
+                Limbs::Nil => nat_trim(a),
+                Limbs::Cons(y, ys) => {
+                    if *x == 0 && *y == 0 {
+                        cons(0, nat_binary_gcd(xs, ys))
+                    } else {
+                        nat_gcd_twos(a, b, limb_common_twos(*x, *y))
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// The greatest common divisor of `a` and `b`, for `2^s` dividing both and
+/// not `2^(s + 1)`: `2^s` times that of `a / 2^s` and `b / 2^s`, one of
+/// which is odd.
+fn nat_gcd_twos(a: &Limbs, b: &Limbs, s: u32) -> Limbs {
+    let a2 = nat_shr(a, s);
+    let b2 = nat_shr(b, s);
+    let g = if nat_is_odd(&b2) {
+        nat_odd_gcd(a2, b2)
+    } else {
+        nat_odd_gcd(b2, a2)
+    };
+    nat_trim(&nat_shl(&g, s))
+}
+
+/// The greatest common divisor of `a` and `b`, for `b` odd: Stein's
+/// algorithm, a loop whose every turn takes the factors of two out of `a`
+/// (which leaves the gcd as it is, `b` being odd) and then subtracts the
+/// smaller of the two odd numbers from the greater.
+fn nat_odd_gcd(a: Limbs, b: Limbs) -> Limbs {
+    let mut a = a;
+    let mut b = b;
+    loop {
+        if nat_is_zero(&a) {
+            return nat_trim(&b);
+        }
+        let o = nat_odd_part(&a);
+        match nat_cmp(&o, &b) {
+            Ordering::Equal => return nat_trim(&b),
+            Ordering::Less => {
+                a = nat_sub(&b, &o, 0);
+                b = o;
+            }
+            Ordering::Greater => {
+                a = nat_sub(&o, &b, 0);
             }
         }
+    }
+}
+
+/// Whether `a` is odd.
+fn nat_is_odd(a: &Limbs) -> bool {
+    match a {
+        Limbs::Nil => false,
+        Limbs::Cons(x, _) => *x % 2 == 1,
+    }
+}
+
+/// `a` divided by the greatest power of two that divides it, for `a` not
+/// zero (zero for zero).
+fn nat_odd_part(a: &Limbs) -> Limbs {
+    match a {
+        Limbs::Nil => Limbs::Nil,
+        Limbs::Cons(x, xs) => {
+            if *x == 0 {
+                nat_odd_part(xs)
+            } else {
+                nat_shr(a, limb_twos(*x))
+            }
+        }
+    }
+}
+
+/// The factors of two of the limb `x`, which must not be zero (its
+/// trailing zeros, less than 32).
+fn limb_twos(x: u32) -> u32 {
+    if x == 0 || x % 2 == 1 {
+        0
+    } else {
+        limb_twos(x / 2) + 1
+    }
+}
+
+/// The factors of two the limbs `x` and `y` have in common, for `x` and
+/// `y` not both zero (less than 32).
+fn limb_common_twos(x: u32, y: u32) -> u32 {
+    if x == 0 {
+        limb_twos(y)
+    } else if y == 0 {
+        limb_twos(x)
+    } else {
+        let p = limb_twos(x);
+        let q = limb_twos(y);
+        if p < q { p } else { q }
     }
 }
 
@@ -1108,11 +1214,12 @@ impl Rational {
         }
     }
 
-    /// The bits of the numerator and of the denominator in lowest terms,
-    /// added up (`Integer::bits`).
+    /// The bits of the numerator and of the denominator added up
+    /// (`Integer::bits`). They are the ones in lowest terms, which the
+    /// functions here keep: measuring does not reduce again (else a gcd).
     pub fn bits(&self) -> u64 {
-        let n = self.numerator().bits();
-        let d = self.denominator().bits();
+        let n = self.numer.bits();
+        let d = self.denom.bits();
         if n > u64::MAX - d { u64::MAX } else { n + d }
     }
 

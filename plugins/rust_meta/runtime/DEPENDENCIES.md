@@ -26,7 +26,7 @@ and more. That audit is pathos's `docs/dependencies.md` (this file was a
 copy of it, from pathos at `f77aff7a457a73fb1708b8867d76f21e50fef081`).
 
 `num.rs` now computes on lists of 32-bit limbs itself (schoolbook
-multiplication, division bit by bit, Euclid's gcd), so that Charon and
+multiplication, division bit by bit, the binary gcd), so that Charon and
 Aeneas translate it and the proofs of pathos are about it rather than
 assuming what it computes. It is slower than `malachite` on large numbers
 (quadratic multiplication, no FFT).

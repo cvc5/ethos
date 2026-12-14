@@ -444,6 +444,58 @@ fn numbers_past_the_limit_on_bits_are_an_error() {
 }
 
 #[test]
+fn long_rationals_within_the_limit_are_reduced_on_a_test_thread() {
+    // Consecutive Fibonacci numbers are coprime, and Euclid's algorithm
+    // takes the most steps on them: about 23,500 for two of 2^14 bits.
+    // The gcd, a loop, takes them on a test's thread (2 MiB of stack).
+    let (mut a, mut b) = (Integer::zero(), Integer::one());
+    while b.bits() < 1 << 14 {
+        let c = a.add(&b);
+        a = b;
+        b = c;
+    }
+    let q = Rational::from_integers(&a, &b).unwrap();
+    assert_eq!(q.numerator(), a);
+    assert_eq!(q.denominator(), b);
+    let two = Integer::from(2u32);
+    let d = Rational::from_integers(&a.mul(&two.pow(5000)), &b.mul(&two.pow(7000))).unwrap();
+    assert_eq!(d.numerator(), a);
+    assert_eq!(d.denominator(), b.mul(&two.pow(2000)));
+    let mut s = Store::default();
+    assert!(s.literal(Lit::Rational(q)).is_ok());
+    assert!(s.literal(Lit::Rational(d)).is_ok());
+}
+
+#[test]
+fn the_text_of_numbers_past_the_limit_is_known_before_parsing() {
+    let limits = Limits::default();
+    let bits = limits.bits as usize;
+    let digits = |lead: &str, first: &str, zeros: usize| format!("{lead}{first}{}", "0".repeat(zeros));
+    // `10^n` has more than `3.3 n` binary digits, `16^n` `4 n` and `2^n` `n`.
+    for (base, tenths) in [(10u8, 33usize), (16, 40), (2, 10)] {
+        let fits = (bits - 1) * 10 / tenths;
+        assert!(!limits.digits_past_bits(&digits("", "1", fits), base), "{base}");
+        assert!(limits.digits_past_bits(&digits("", "1", fits + 1), base), "{base}");
+        assert!(limits.digits_past_bits(&digits("-", "1", fits + 1), base), "{base}");
+        // leading zeros are no digits of the number
+        assert!(!limits.digits_past_bits(&digits("-000", "1", fits), base), "{base}");
+    }
+    assert!(!limits.digits_past_bits("", 10));
+    assert!(!limits.digits_past_bits("-0000", 10));
+    // What is not refused is at most 1% past the limit, and the store
+    // refuses that: `10^19728` has 65,535 binary digits, `10^19729` and
+    // `9 * 10^19859` (the longest not refused) more.
+    let mut s = Store::default();
+    for (zeros, first, ok) in [(19728, "1", true), (19729, "1", false), (19859, "9", false)] {
+        let text = digits("", first, zeros);
+        assert!(!limits.digits_past_bits(&text, 10));
+        let x = Integer::parse(&text, 10).unwrap();
+        assert!(x.bits() <= limits.bits * 101 / 100);
+        assert_eq!(s.numeral(x).is_ok(), ok, "{first}e{zeros}");
+    }
+}
+
+#[test]
 fn resource_exhaustion_is_an_error() {
     let mut s = Store::new(Limits {
         calls: 0,

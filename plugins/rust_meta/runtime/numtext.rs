@@ -7,7 +7,7 @@
 use std::fmt;
 
 use crate::num::{
-    Integer, Limbs, Rational, int_abs, int_of_abs, nat_divmod_limb, nat_is_zero, nat_mul_limb,
+    Integer, Limbs, Rational, cons, int_abs, int_of_abs, nat_divmod_limb, nat_is_zero,
 };
 
 /// How many digits of `base` fit in a limb, and `base` to that power.
@@ -24,6 +24,14 @@ fn chunk(base: u32) -> (usize, u32) {
 impl Integer {
     /// Parses an optionally negated string of digits in `base` (2, 10 or 16).
     /// Returns `None` where GMP would reject the string.
+    ///
+    /// The limbs are worked out in a vector and made a list once, but the
+    /// time is still quadratic in the number of digits, and the list is
+    /// dropped by a recursion once per limb: a program that reads numbers
+    /// from untrusted text bounds their length before it parses them, by
+    /// the limit of the store it gives them to (`Limits::bits`), which
+    /// refuses a longer number anyway. (pathos refuses a number of more than
+    /// `Limits::bits` digits.)
     pub fn parse(s: &str, base: u8) -> Option<Integer> {
         let base = u32::from(base);
         // As malachite, which the runtime parsed with before: a `-`, or a
@@ -40,7 +48,8 @@ impl Integer {
             .map(|c| c.to_digit(base))
             .collect::<Option<Vec<u32>>>()?;
         let (size, _) = chunk(base);
-        let mut acc = Limbs::Nil;
+        // least significant limb first
+        let mut limbs: Vec<u32> = Vec::new();
         for group in values.chunks(size) {
             let mut scale = 1u32;
             let mut value = 0u32;
@@ -48,7 +57,20 @@ impl Integer {
                 scale *= base;
                 value = value * base + d;
             }
-            acc = nat_mul_limb(&acc, scale, value);
+            // limbs = limbs * scale + value
+            let mut carry = u64::from(value);
+            for limb in limbs.iter_mut() {
+                let t = u64::from(*limb) * u64::from(scale) + carry;
+                *limb = t as u32;
+                carry = t >> 32;
+            }
+            if carry != 0 {
+                limbs.push(carry as u32);
+            }
+        }
+        let mut acc = Limbs::Nil;
+        for limb in limbs.iter().rev() {
+            acc = cons(*limb, acc);
         }
         Some(int_of_abs(negative, &acc))
     }
