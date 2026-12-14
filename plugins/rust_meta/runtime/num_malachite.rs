@@ -22,6 +22,7 @@ use std::hash::{Hash, Hasher};
 use malachite_base::num::arithmetic::traits::{DivMod, Floor, ModPowerOf2, Pow, Sign};
 use malachite_base::num::basic::traits::{One, Zero};
 use malachite_base::num::conversion::traits::{FromStringBase, ToStringBase};
+use malachite_base::num::logic::traits::SignificantBits;
 use malachite_nz::integer::Integer as MInt;
 use malachite_q::Rational as MRat;
 
@@ -187,6 +188,12 @@ impl Integer {
         u32::try_from(&self.0).unwrap_or(0)
     }
 
+    /// The number of binary digits of `|self|` (0 for zero). The checker
+    /// bounds its numbers by it (`Limits::bits`).
+    pub fn bits(&self) -> u64 {
+        self.0.unsigned_abs_ref().significant_bits()
+    }
+
     pub fn to_string_base(&self, base: u8) -> String {
         self.0.to_string_base(base)
     }
@@ -249,6 +256,15 @@ impl Rational {
     /// The denominator of the number in lowest terms, which is positive.
     pub fn denominator(&self) -> Integer {
         Integer(MInt::from(self.0.denominator_ref()))
+    }
+
+    /// The bits of the numerator and of the denominator in lowest terms,
+    /// added up (`Integer::bits`).
+    pub fn bits(&self) -> u64 {
+        self.0
+            .numerator_ref()
+            .significant_bits()
+            .saturating_add(self.0.denominator_ref().significant_bits())
     }
 
     pub fn from_integer(n: &Integer) -> Rational {

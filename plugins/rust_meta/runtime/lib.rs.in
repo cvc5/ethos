@@ -177,6 +177,12 @@ pub struct Limits {
     pub terms: u32,
     pub calls: u64,
     pub depth: u32,
+    /// The most binary digits a number of the store may have: of an integer,
+    /// of a rational's numerator and denominator added up, and the width of
+    /// a binary (`Integer::bits`, `Rational::bits`). An operation whose
+    /// result would be longer is a `Limit` error, checked before it is
+    /// computed where the result could be far longer than its arguments.
+    pub bits: u64,
 }
 
 /// The stack the checker runs on (`with_checker_stack`): 4 GiB where the
@@ -193,6 +199,15 @@ pub(crate) const CHECKER_STACK_SIZE: usize = 256 * 1024 * 1024;
 // of more than ten for calls with larger frames.
 const DEFAULT_DEPTH: u32 = (CHECKER_STACK_SIZE / (16 * 1024)) as u32;
 
+// Numbers are lists of limbs, and the functions on them, and their drop,
+// clone and printing, recurse once per limb (32 bits). Some of that happens
+// on the caller's thread, not the checker's: when a store is dropped, and
+// when a front end parses or prints a number. A debug build takes about 320
+// bytes of stack a limb at worst, so numbers of 2^16 bits (2,048 limbs) need
+// about 650 KiB, which fits the 2 MiB of a thread Rust starts by default.
+// The largest number in the proofs of the benchmark has 1,025 bits.
+const DEFAULT_BITS: u64 = 1 << 16;
+
 impl Default for Limits {
     fn default() -> Self {
         Self {
@@ -202,6 +217,7 @@ impl Default for Limits {
             // 64-bit target).
             // Covered by deep-term regressions in debug and release builds.
             depth: DEFAULT_DEPTH,
+            bits: DEFAULT_BITS,
         }
     }
 }
@@ -487,6 +503,9 @@ impl Store {
         Ok(())
     }
     pub fn literal(&mut self, literal: Lit) -> CheckResult<Term> {
+        if literal.bits() > self.limits.bits {
+            return Err(CheckError::Limit);
+        }
         // Logos has one rational and one binary constructor.
         let literal = match literal {
             Lit::Decimal(q) => Lit::Rational(q),
@@ -496,6 +515,9 @@ impl Store {
         self.intern(TermData::Literal(Box::new(literal)))
     }
     pub fn raw(&mut self, literal: Lit) -> CheckResult<Term> {
+        if literal.bits() > self.limits.bits {
+            return Err(CheckError::Limit);
+        }
         self.intern(TermData::Native(Box::new(literal)))
     }
     pub fn boolean(&mut self, b: bool) -> CheckResult<Term> {
@@ -1317,6 +1339,12 @@ impl Store {
         // there too): an error, not a wrapped width or an overflow, either of
         // which would disagree with the signature's semantics.
         if op == EvalOp::Concat && Lit::concat_past_limit(&lits) {
+            return Err(CheckError::Limit);
+        }
+        // A result longer than `limits.bits` is an error too (`literal`
+        // refuses it), and those operations whose result can be far longer
+        // than their arguments are refused before it is computed.
+        if Lit::result_past_bits(op, &lits, self.limits.bits) {
             return Err(CheckError::Limit);
         }
         match Lit::evaluate(op, &lits) {

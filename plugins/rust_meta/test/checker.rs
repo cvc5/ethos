@@ -384,6 +384,66 @@ fn kept_list_ends_answer_as_the_walk_does() {
 }
 
 #[test]
+fn numbers_past_the_limit_on_bits_are_an_error() {
+    // Numbers are lists of limbs, which recursion walks: a number longer than
+    // `Limits::bits` is a `Limit` error, refused before it is computed where
+    // it could be far longer than the arguments. The store, and the numbers
+    // that are past the limit, are dropped here, on a test's thread, whose
+    // stack is the default 2 MiB.
+    let bits = Limits::default().bits;
+    assert_eq!(bits, 1 << 16);
+    let mut s = Store::default();
+    let num = |s: &mut Store, i: Integer| s.numeral(i).unwrap();
+    let two = Integer::from(2u32);
+    let minus_one = num(&mut s, Integer::one().neg());
+    // `(eo::to_bin 10000000 -1)` would be 312,500 limbs, and
+    // `(eo::to_bin 4294967294 -1)` about 134 million.
+    for size in [10_000_000u32, u32::MAX - 1, bits as u32 + 1] {
+        let w = num(&mut s, Integer::from(size));
+        assert_eq!(s.builtin(EvalOp::ToBin, &[w, minus_one]), Err(CheckError::Limit), "{size}");
+    }
+    let w = num(&mut s, Integer::from(bits as u32));
+    let ones = s.builtin(EvalOp::ToBin, &[w, minus_one]).unwrap();
+    assert!(!s.is_stuck(ones).unwrap());
+    // eo::pow: 2^(bits - 1) has `bits` digits.
+    let base = num(&mut s, two.clone());
+    for (exp, ok) in [(bits as u32 - 1, true), (bits as u32, false), (u32::MAX - 1, false)] {
+        let e = num(&mut s, Integer::from(exp));
+        let r = s.builtin(EvalOp::Pow, &[base, e]);
+        assert_eq!(r.is_ok(), ok, "2^{exp}: {r:?}");
+    }
+    // 1^e and 0^e have one digit at most, whatever e.
+    let big_e = num(&mut s, Integer::from(u32::MAX - 1));
+    for b in [0u32, 1] {
+        let b = num(&mut s, Integer::from(b));
+        assert!(s.builtin(EvalOp::Pow, &[b, big_e]).is_ok());
+    }
+    // eo::mul: refused when the product surely has more than `bits` digits.
+    let half = num(&mut s, two.pow(bits as u32 / 2 - 1));
+    assert!(s.builtin(EvalOp::Mul, &[half, half]).is_ok());
+    let longest = num(&mut s, two.pow(bits as u32 - 1));
+    assert_eq!(s.builtin(EvalOp::Mul, &[longest, base]), Err(CheckError::Limit));
+    let zero = num(&mut s, Integer::zero());
+    assert!(s.builtin(EvalOp::Mul, &[longest, longest, zero]).is_ok());
+    // eo::add: the sum is refused by the store, after it is computed.
+    assert_eq!(s.builtin(EvalOp::Add, &[longest, longest]), Err(CheckError::Limit));
+    // eo::concat of binaries: their widths add up.
+    let w = num(&mut s, Integer::from(bits as u32 / 2 + 1));
+    let wide = s.builtin(EvalOp::ToBin, &[w, minus_one]).unwrap();
+    assert_eq!(s.builtin(EvalOp::Concat, &[wide, wide]), Err(CheckError::Limit));
+    // A literal past the limit, from a front end, is refused too.
+    assert_eq!(s.numeral(two.pow(bits as u32)), Err(CheckError::Limit));
+    let mut small = Store::new(Limits {
+        bits: 10,
+        ..Limits::default()
+    });
+    assert!(small.numeral(Integer::from(1023u32)).is_ok());
+    assert_eq!(small.numeral(Integer::from(1024u32)), Err(CheckError::Limit));
+    let q = Rational::from_integers(&Integer::from(31u32), &Integer::from(32u32)).unwrap();
+    assert_eq!(small.literal(Lit::Rational(q)), Err(CheckError::Limit));
+}
+
+#[test]
 fn resource_exhaustion_is_an_error() {
     let mut s = Store::new(Limits {
         calls: 0,

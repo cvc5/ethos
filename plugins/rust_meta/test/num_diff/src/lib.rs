@@ -266,6 +266,7 @@ mod tests {
         assert_eq!(a.sgn(), ra.sgn(), "sgn {l}");
         assert_eq!(a.fits_u32(), ra.fits_u32(), "fits_u32 {l}");
         assert_eq!(a.to_u32(), ra.to_u32(), "to_u32 {l}");
+        assert_eq!(a.bits(), ra.bits(), "bits {l}");
         for base in [2u8, 10, 16] {
             let text = a.to_string_base(base);
             assert_eq!(text, ra.to_string_base(base), "text in base {base} of {l}");
@@ -477,6 +478,7 @@ mod tests {
             &ra.denominator(),
         );
         assert_eq!(a.sgn(), ra.sgn(), "sgn {l}");
+        assert_eq!(a.bits(), ra.bits(), "bits {l}");
         check(&format!("floor {l}"), &a.floor(), &ra.floor());
         check_rat(&format!("neg {l}"), &a.neg(), &ra.neg());
         check_rat(&format!("add {l}"), &a.add(b), &ra.add(rb));

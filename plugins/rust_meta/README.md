@@ -120,6 +120,17 @@ successful deep terms and recovery after exceeding the limit in debug and
 release builds. Stack use still depends on the signature, compiler and
 target; the limit is configurable, not a universal stack-size proof.
 
+Numbers are bounded too, by `Limits::bits` (2^16 binary digits by default):
+the runtime's numbers are lists of 32-bit limbs, and the functions on them,
+their drop, clone and printing recurse once per limb, partly on the caller's
+thread (when a store is dropped, or a front end parses or prints a number).
+At about 320 bytes of stack a limb in a debug build, a number of 2^16 bits
+fits in the 2 MiB of a thread Rust starts by default. A number past the limit
+is a `Limit` error: the store refuses it, and `eo::pow`, `eo::mul`,
+`eo::concat` of binaries, `eo::to_bin` and the natives for powers are
+refused before they compute a result that would surely be past it. The
+largest number in the proofs of the benchmark has 1,025 bits.
+
 The assumption-list program is recognized by its two-case guarded-fold
 shape and compiled to a loop. Guards are evaluated head to tail and saved
 with their terms; pushes run tail to head, preserving premise indices,

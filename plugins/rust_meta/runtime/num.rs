@@ -808,6 +808,38 @@ impl Integer {
             }
         }
     }
+
+    /// The number of binary digits of `|self|` (0 for zero). The checker
+    /// bounds its numbers by it (`Limits::bits`).
+    pub fn bits(&self) -> u64 {
+        match int_small(self) {
+            Some(a) => limb_bits(a),
+            None => nat_bits(&int_abs(self)),
+        }
+    }
+}
+
+/// The number of binary digits of `d` (0 for zero), which is at most `d`.
+fn limb_bits(d: u32) -> u64 {
+    if d == 0 { 0 } else { limb_bits(d / 2) + 1 }
+}
+
+/// The number of binary digits of the ordinary list `a` (0 for zero), or
+/// `u64::MAX` if it has more (which no list in memory has).
+fn nat_bits(a: &Limbs) -> u64 {
+    match a {
+        Limbs::Nil => 0,
+        Limbs::Cons(d, rest) => {
+            let r = nat_bits(rest);
+            if r == 0 {
+                limb_bits(*d)
+            } else if r > u64::MAX - 32 {
+                u64::MAX
+            } else {
+                r + 32
+            }
+        }
+    }
 }
 
 /// `a mod 2^k`, the remainder of the floor division, which is never
@@ -1074,6 +1106,14 @@ impl Rational {
             Some((_, _, b)) => int_of_word(false, b as u64),
             None => rat_of(&self.numer, &self.denom).denom,
         }
+    }
+
+    /// The bits of the numerator and of the denominator in lowest terms,
+    /// added up (`Integer::bits`).
+    pub fn bits(&self) -> u64 {
+        let n = self.numerator().bits();
+        let d = self.denominator().bits();
+        if n > u64::MAX - d { u64::MAX } else { n + d }
     }
 
     pub fn from_integer(n: &Integer) -> Rational {

@@ -102,6 +102,111 @@ impl Lit {
         }
     }
 
+    /// The length of the literal's number in binary digits, which
+    /// `Limits::bits` bounds: of an integer, of a rational's numerator and
+    /// denominator added up, and the width of a binary. 0 for the others.
+    pub fn bits(&self) -> u64 {
+        match self {
+            Lit::Numeral(n) => n.bits(),
+            Lit::Decimal(q) | Lit::Rational(q) => q.bits(),
+            Lit::Hex(b) | Lit::Binary(b) => u64::from(b.size()),
+            _ => 0,
+        }
+    }
+
+    /// Whether the result of `op` on `args` is surely longer than `limit`
+    /// binary digits (`Lit::bits`), for the operations whose result can be
+    /// far longer than their arguments: `eo::pow`, `eo::mul`, `eo::add` of
+    /// rationals, `eo::concat` of binaries and `eo::to_bin`. The checker
+    /// refuses those before computing them. For the others, the result is
+    /// at most about twice as long as the arguments, and the store refuses
+    /// it if it is past `limit`.
+    pub fn result_past_bits(op: EvalOp, args: &[Lit], limit: u64) -> bool {
+        if args.is_empty() {
+            return false;
+        }
+        match op {
+            EvalOp::Pow => {
+                let Some(exp) = Lit::int_arg(args, 1) else {
+                    return false;
+                };
+                if !exp.fits_u32() {
+                    return false;
+                }
+                let e = exp.to_u32();
+                match &args[0] {
+                    Lit::Numeral(i) => pow_bits_at_least(i.bits(), e) > u128::from(limit),
+                    Lit::Decimal(q) | Lit::Rational(q) => {
+                        pow_bits_at_least(q.numerator().bits(), e)
+                            + pow_bits_at_least(q.denominator().bits(), e)
+                            > u128::from(limit)
+                    }
+                    _ => false,
+                }
+            }
+            EvalOp::Mul | EvalOp::Add | EvalOp::Concat => {
+                // `x * y` has at least `bits(x) + bits(y) - 1` digits when
+                // neither is zero. For rationals, `limit` bounds the
+                // arguments added up: what their sum or product has before
+                // it is reduced.
+                let ka = args[0].kind();
+                let integers = ka == LitKind::Numeral;
+                let binaries = ka == LitKind::Binary || ka == LitKind::Hexadecimal;
+                if (integers && op == EvalOp::Add) || (op == EvalOp::Concat) != binaries {
+                    // integers: the sum is at most a few digits longer;
+                    // binaries keep their width under mul and add
+                    return false;
+                }
+                if !Lit::all_of_kind(args, ka) {
+                    return false;
+                }
+                // a product of integers with a zero is zero
+                if integers && Lit::any_zero(args) {
+                    return false;
+                }
+                Lit::bits_past(args, integers, limit)
+            }
+            EvalOp::ToBin => match &args[0] {
+                Lit::Numeral(size) => {
+                    size.fits_u32() && u64::from(size.to_u32()) > limit
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Whether one of the literals has no binary digits (is zero).
+    fn any_zero(args: &[Lit]) -> bool {
+        let mut i = 0;
+        while i < args.len() {
+            if args[i].bits() == 0 {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Whether the binary digits of the literals, added up, are past
+    /// `limit`, counting one fewer for each integer after the first (the
+    /// fewest a product of integers that are not zero has).
+    fn bits_past(args: &[Lit], integers: bool, limit: u64) -> bool {
+        // at most `limit + u64::MAX`, since it is tested after each addition
+        let mut total: u128 = 0;
+        let mut i = 0;
+        while i < args.len() {
+            let b = args[i].bits();
+            let lower = if integers && i > 0 && b > 0 { b - 1 } else { b };
+            total += u128::from(lower);
+            if total > u128::from(limit) {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
     /// Whether eo::concat's arguments are binaries, or strings, of one kind
     /// whose widths, or lengths, add up past u32::MAX: the largest width a
     /// binary has, and the longest string eo::extract takes.
@@ -667,6 +772,16 @@ impl Lit {
 
 /// The rational `n / d`, for `d` not zero (the `None` of `from_integers`
 /// is never reached).
+/// The fewest binary digits `x^e` has, for an `x` of `b` digits: `b` when
+/// `b <= 1` (`x` is 0, 1 or -1), else `(b - 1) * e + 1`.
+pub(crate) fn pow_bits_at_least(b: u64, e: u32) -> u128 {
+    if b <= 1 {
+        u128::from(b)
+    } else {
+        u128::from(b - 1) * u128::from(e) + 1
+    }
+}
+
 fn rat(n: &Integer, d: &Integer) -> Rational {
     match Rational::from_integers(n, d) {
         Some(q) => q,
