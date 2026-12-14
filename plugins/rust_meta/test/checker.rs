@@ -384,6 +384,118 @@ fn kept_list_ends_answer_as_the_walk_does() {
 }
 
 #[test]
+fn numbers_past_the_limit_on_bits_are_an_error() {
+    // Numbers are lists of limbs, which recursion walks: a number longer than
+    // `Limits::bits` is a `Limit` error, refused before it is computed where
+    // it could be far longer than the arguments. The store, and the numbers
+    // that are past the limit, are dropped here, on a test's thread, whose
+    // stack is the default 2 MiB.
+    let bits = Limits::default().bits;
+    assert_eq!(bits, 1 << 16);
+    let mut s = Store::default();
+    let num = |s: &mut Store, i: Integer| s.numeral(i).unwrap();
+    let two = Integer::from(2u32);
+    let minus_one = num(&mut s, Integer::one().neg());
+    // `(eo::to_bin 10000000 -1)` would be 312,500 limbs, and
+    // `(eo::to_bin 4294967294 -1)` about 134 million.
+    for size in [10_000_000u32, u32::MAX - 1, bits as u32 + 1] {
+        let w = num(&mut s, Integer::from(size));
+        assert_eq!(s.builtin(EvalOp::ToBin, &[w, minus_one]), Err(CheckError::Limit), "{size}");
+    }
+    let w = num(&mut s, Integer::from(bits as u32));
+    let ones = s.builtin(EvalOp::ToBin, &[w, minus_one]).unwrap();
+    assert!(!s.is_stuck(ones).unwrap());
+    // eo::pow: 2^(bits - 1) has `bits` digits.
+    let base = num(&mut s, two.clone());
+    for (exp, ok) in [(bits as u32 - 1, true), (bits as u32, false), (u32::MAX - 1, false)] {
+        let e = num(&mut s, Integer::from(exp));
+        let r = s.builtin(EvalOp::Pow, &[base, e]);
+        assert_eq!(r.is_ok(), ok, "2^{exp}: {r:?}");
+    }
+    // 1^e and 0^e have one digit at most, whatever e.
+    let big_e = num(&mut s, Integer::from(u32::MAX - 1));
+    for b in [0u32, 1] {
+        let b = num(&mut s, Integer::from(b));
+        assert!(s.builtin(EvalOp::Pow, &[b, big_e]).is_ok());
+    }
+    // eo::mul: refused when the product surely has more than `bits` digits.
+    let half = num(&mut s, two.pow(bits as u32 / 2 - 1));
+    assert!(s.builtin(EvalOp::Mul, &[half, half]).is_ok());
+    let longest = num(&mut s, two.pow(bits as u32 - 1));
+    assert_eq!(s.builtin(EvalOp::Mul, &[longest, base]), Err(CheckError::Limit));
+    let zero = num(&mut s, Integer::zero());
+    assert!(s.builtin(EvalOp::Mul, &[longest, longest, zero]).is_ok());
+    // eo::add: the sum is refused by the store, after it is computed.
+    assert_eq!(s.builtin(EvalOp::Add, &[longest, longest]), Err(CheckError::Limit));
+    // eo::concat of binaries: their widths add up.
+    let w = num(&mut s, Integer::from(bits as u32 / 2 + 1));
+    let wide = s.builtin(EvalOp::ToBin, &[w, minus_one]).unwrap();
+    assert_eq!(s.builtin(EvalOp::Concat, &[wide, wide]), Err(CheckError::Limit));
+    // A literal past the limit, from a front end, is refused too.
+    assert_eq!(s.numeral(two.pow(bits as u32)), Err(CheckError::Limit));
+    let mut small = Store::new(Limits {
+        bits: 10,
+        ..Limits::default()
+    });
+    assert!(small.numeral(Integer::from(1023u32)).is_ok());
+    assert_eq!(small.numeral(Integer::from(1024u32)), Err(CheckError::Limit));
+    let q = Rational::from_integers(&Integer::from(31u32), &Integer::from(32u32)).unwrap();
+    assert_eq!(small.literal(Lit::Rational(q)), Err(CheckError::Limit));
+}
+
+#[test]
+fn long_rationals_within_the_limit_are_reduced_on_a_test_thread() {
+    // Consecutive Fibonacci numbers are coprime, and Euclid's algorithm
+    // takes the most steps on them: about 23,500 for two of 2^14 bits.
+    // The gcd, a loop, takes them on a test's thread (2 MiB of stack).
+    let (mut a, mut b) = (Integer::zero(), Integer::one());
+    while b.bits() < 1 << 14 {
+        let c = a.add(&b);
+        a = b;
+        b = c;
+    }
+    let q = Rational::from_integers(&a, &b).unwrap();
+    assert_eq!(q.numerator(), a);
+    assert_eq!(q.denominator(), b);
+    let two = Integer::from(2u32);
+    let d = Rational::from_integers(&a.mul(&two.pow(5000)), &b.mul(&two.pow(7000))).unwrap();
+    assert_eq!(d.numerator(), a);
+    assert_eq!(d.denominator(), b.mul(&two.pow(2000)));
+    let mut s = Store::default();
+    assert!(s.literal(Lit::Rational(q)).is_ok());
+    assert!(s.literal(Lit::Rational(d)).is_ok());
+}
+
+#[test]
+fn the_text_of_numbers_past_the_limit_is_known_before_parsing() {
+    let limits = Limits::default();
+    let bits = limits.bits as usize;
+    let digits = |lead: &str, first: &str, zeros: usize| format!("{lead}{first}{}", "0".repeat(zeros));
+    // `10^n` has more than `3.3 n` binary digits, `16^n` `4 n` and `2^n` `n`.
+    for (base, tenths) in [(10u8, 33usize), (16, 40), (2, 10)] {
+        let fits = (bits - 1) * 10 / tenths;
+        assert!(!limits.digits_past_bits(&digits("", "1", fits), base), "{base}");
+        assert!(limits.digits_past_bits(&digits("", "1", fits + 1), base), "{base}");
+        assert!(limits.digits_past_bits(&digits("-", "1", fits + 1), base), "{base}");
+        // leading zeros are no digits of the number
+        assert!(!limits.digits_past_bits(&digits("-000", "1", fits), base), "{base}");
+    }
+    assert!(!limits.digits_past_bits("", 10));
+    assert!(!limits.digits_past_bits("-0000", 10));
+    // What is not refused is at most 1% past the limit, and the store
+    // refuses that: `10^19728` has 65,535 binary digits, `10^19729` and
+    // `9 * 10^19859` (the longest not refused) more.
+    let mut s = Store::default();
+    for (zeros, first, ok) in [(19728, "1", true), (19729, "1", false), (19859, "9", false)] {
+        let text = digits("", first, zeros);
+        assert!(!limits.digits_past_bits(&text, 10));
+        let x = Integer::parse(&text, 10).unwrap();
+        assert!(x.bits() <= limits.bits * 101 / 100);
+        assert_eq!(s.numeral(x).is_ok(), ok, "{first}e{zeros}");
+    }
+}
+
+#[test]
 fn resource_exhaustion_is_an_error() {
     let mut s = Store::new(Limits {
         calls: 0,

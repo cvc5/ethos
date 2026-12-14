@@ -11,7 +11,13 @@ license = "BSD-3-Clause"
 [lints.rust]
 unsafe_code = "forbid"
 
+# The feature `malachite` computes with `malachite` (`num_malachite.rs`) in
+# place of the checker's own numbers (`num.rs`), which are what pathos
+# proves. Without it the crate has no dependency.
+[features]
+malachite = ["dep:malachite-base", "dep:malachite-nz", "dep:malachite-q"]
+
 [dependencies]
-malachite-base = "=0.14.0"
-malachite-nz = "=0.14.0"
-malachite-q = "=0.14.0"
+malachite-base = { version = "=0.14.0", optional = true }
+malachite-nz = { version = "=0.14.0", optional = true }
+malachite-q = { version = "=0.14.0", optional = true }

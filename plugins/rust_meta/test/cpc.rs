@@ -152,3 +152,21 @@ fn long_lists_are_walked_in_a_loop() {
         assert_eq!(truth(&mut s, b), Some(good));
     }
 }
+
+#[test]
+fn binaries_wider_than_the_limit_are_an_error() {
+    // `$emb_Binary` cuts its value to its width, which takes time and space
+    // in the width: a negative value at width 2^32 - 1 is about 134 million
+    // limbs. A width past `Limits::bits` is refused first.
+    let mut s = Store::default();
+    let bits = Limits::default().bits;
+    let minus_one = s.raw(Lit::Numeral(Integer::one().neg())).unwrap();
+    for (w, ok) in [(bits, true), (bits + 1, false), (u64::from(u32::MAX), false), (1 << 40, false)] {
+        let width = s.raw(Lit::Numeral(Integer::from(w))).unwrap();
+        let r = s.named("$emb_Binary", &[width, minus_one]);
+        assert_eq!(r.is_ok(), ok, "{w}: {r:?}");
+        if !ok {
+            assert_eq!(r, Err(CheckError::Limit), "{w}");
+        }
+    }
+}

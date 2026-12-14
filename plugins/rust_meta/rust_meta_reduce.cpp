@@ -2522,6 +2522,8 @@ void RustMetaReduce::finalize()
                            "front.rs",
                            "native.rs",
                            "num.rs",
+                           "num_malachite.rs",
+                           "numtext.rs",
                            "eostring.rs",
                            "bitvec.rs",
                            "lit.rs",

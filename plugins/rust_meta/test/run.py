@@ -86,11 +86,20 @@ def main():
             ["fmt", "--all"],
             ["clippy", "--locked", "--all-targets", "--", "-D", "warnings"],
             ["test", "--locked"],
+            # The same checker on malachite's numbers.
+            ["clippy", "--locked", "--all-targets", "--features", "malachite",
+             "--", "-D", "warnings"],
+            ["test", "--locked", "--features", "malachite"],
         ]
         if not args.debug_only:
             commands.append(["test", "--locked", "--release"])
+            commands.append(["test", "--locked", "--release", "--features", "malachite"])
         for command in commands:
             subprocess.run([args.cargo, *command], cwd=crate, env=env, check=True)
+        # The runtime's numbers against malachite (`num.rs` against
+        # `num_malachite.rs`, in a crate of its own).
+        subprocess.run([args.cargo, "test", "--locked", "--release"],
+                       cwd=Path(__file__).with_name("num_diff"), env=env, check=True)
     return 0
 
 

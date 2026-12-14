@@ -11,7 +11,7 @@ use crate::{
     CheckError, CheckResult, EoString, Integer, Lit, MAX_CODE_POINT, Rational, Store, Term,
     TermData,
 };
-use crate::lit::{rat_add, rat_cmp, rat_div, rat_floor, rat_from_integer, rat_mul, rat_neg, rat_sgn};
+use crate::lit::{pow_bits_at_least, rat_add, rat_cmp, rat_div, rat_floor, rat_from_integer, rat_mul, rat_neg, rat_sgn};
 
 /// A native operation with arguments. `Teq` is also `teq`, `NatToInt` also
 /// `Int.ofNat`, `IntToNat` also `Int.toNat`.
@@ -274,6 +274,9 @@ impl Store {
                 if y.sgn() < 0 {
                     Integer::zero()
                 } else if y.fits_u32() {
+                    if pow_bits_at_least(x.bits(), y.to_u32()) > u128::from(self.limits.bits) {
+                        return Err(CheckError::Limit);
+                    }
                     x.pow(y.to_u32())
                 } else {
                     return Err(CheckError::Limit);
@@ -367,7 +370,8 @@ impl Store {
         if n.sgn() < 0 {
             return self.raw(Lit::Numeral(Integer::zero()));
         }
-        if !n.fits_u32() {
+        // 2^n has n + 1 binary digits.
+        if !n.fits_u32() || u64::from(n.to_u32()) + 1 > self.limits.bits {
             return Err(CheckError::Limit);
         }
         self.raw(Lit::Numeral(Integer::from(2u32).pow(n.to_u32())))

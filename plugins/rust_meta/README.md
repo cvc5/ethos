@@ -4,8 +4,14 @@
 checker for use by Pathos. It compiles the entire checking loop, including
 rule programs, typing, assumptions, premise lookup, `step-pop`, command
 invocation and the final closed-refutation test. It emits no proof parser.
-The generated crate depends only on the same pinned Malachite packages as
-Pathos, with the runtime copied into the artifact.
+The generated crate has no dependency: the runtime, copied into the
+artifact, has its own arbitrary-precision numbers (`num.rs`, on lists of
+32-bit limbs). `test/num_diff` tests them against Malachite, which the
+runtime used before (`cargo test --release --locked` there). The crate's
+feature `malachite` builds the checker on Malachite's numbers instead
+(`num_malachite.rs`), to compare the two. pathos's proofs then hold with
+a larger trusted base: that Malachite's numbers meet the specifications
+the proofs use of `num.rs`, as pathos assumed before it proved them.
 
 Generate a checker from a signature:
 
@@ -114,6 +120,17 @@ successful deep terms and recovery after exceeding the limit in debug and
 release builds. Stack use still depends on the signature, compiler and
 target; the limit is configurable, not a universal stack-size proof.
 
+Numbers are bounded too, by `Limits::bits` (2^16 binary digits by default):
+the runtime's numbers are lists of 32-bit limbs, and the functions on them,
+their drop, clone and printing recurse once per limb, partly on the caller's
+thread (when a store is dropped, or a front end parses or prints a number).
+At about 320 bytes of stack a limb in a debug build, a number of 2^16 bits
+fits in the 2 MiB of a thread Rust starts by default. A number past the limit
+is a `Limit` error: the store refuses it, and `eo::pow`, `eo::mul`,
+`eo::concat` of binaries, `eo::to_bin` and the natives for powers are
+refused before they compute a result that would surely be past it. The
+largest number in the proofs of the benchmark has 1,025 bits.
+
 The assumption-list program is recognized by its two-case guarded-fold
 shape and compiled to a loop. Guards are evaluated head to tail and saved
 with their terms; pushes run tail to head, preserving premise indices,
@@ -199,11 +216,13 @@ one development. Aeneas needs two options:
 - `-max-heartbeats` above its default, for large groups of functions that
   call each other, which Lean elaborates as one definition.
 
-Two parts of the runtime are not translated, and their functions are
-axioms of the Lean: `num.rs`, the integers and rationals over Malachite;
-and of `front.rs`, which holds what works on text for the program around
-the checker, the one pure function the checking code calls
-(`constant_name`). Literals and numerals are built as values.
+One part of the runtime is not translated, and its functions are axioms
+of the Lean: `front.rs`, which holds what works on text for the program
+around the checker (with the text of numbers, `numtext.rs`). The checking
+code calls one pure function of it (`constant_name`). Literals and
+numerals are built as values. `num.rs`, the integers and rationals, is
+translated (`num_malachite.rs`, of the feature `malachite`, is not: Charon
+sees the crate without features).
 
 The intended store relation maps each handle to its Logos term or native
 field. Its obligations are constructor/view correctness, monotone extension
