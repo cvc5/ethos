@@ -129,6 +129,24 @@ def parserBuilder : Logos.Parser.Builder Id ParserHead ParserTerm where
   usort i := ParserTerm.ofTerm (.USort i)
   uconst _ i ty := ParserTerm.ofTerm (.UConst i ty.value)
 $LEAN_PARSER_BUILDER_VAR$
+/--
+The nil a list of the operator `op` ends in, whose first element is `seed`
+(`Logos.Parser.Arity.rightAssocNil`), as the parser builds it.
+-/
+def parserNil (nil : Logos.Parser.Nil ParserHead) (op : Term) (seed : Option Term) : Option Term :=
+  match nil with
+  | .typed => some (__eo_nil op (match seed with
+    | some seed => __eo_typeof seed
+    | none => .Type))
+  | .fixed h => parserHeadTerm h []
+
+/--
+The list of `ts` that the operator `conn` builds, as the parser builds the
+argument of an `:arg-list` operator or the steps of a chainable one.
+-/
+def parserGather (conn : ParserHead) (ts : List Term) : Option Term :=
+  (Id.run (parserBuilder.gather conn (ts.map .ofTerm))).map (·.value)
+
 /-!
 The datatype terms of the calculus, as Logos.Parser views them.  Each
 `parser*View` function and its `parser*Build` counterpart must stay exact
