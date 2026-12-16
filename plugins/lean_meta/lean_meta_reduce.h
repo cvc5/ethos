@@ -511,11 +511,20 @@ class LeanMetaReduce : public MetaReducePlugin
                      const std::string& name,
                      std::ostream& ops);
   /**
-   * Return the Lean term for the nullary operator whose name in the surface
-   * syntax is surface, e.g. the operator that chains a chainable one or that
-   * builds a gathered list. Empty if the Lean backend did not emit it.
+   * Return the parser head (`Eo.ParserHead`) of the nullary operator whose
+   * name in the surface syntax is surface, e.g. the operator that chains a
+   * chainable one or that builds a gathered list. Empty if the Lean backend
+   * did not emit it.
    */
-  std::string getParserOpTerm(const std::string& surface) const;
+  std::string getParserOpHead(const std::string& surface) const;
+  /**
+   * Return the index of the term of the parser's table of defined terms
+   * (`parserDefn`) whose indices are the variables params, written as a Lean
+   * list pattern, and whose term is body, adding it if it is new.
+   */
+  size_t getParserDefn(const std::string& params, const std::string& body);
+  /** The terms of the parser's table of defined terms, see getParserDefn. */
+  std::vector<std::pair<std::string, std::string>> d_parserDefns;
   /**
    * Return a record in d_parserOps for the operator whose name in the generated
    * signature is generated and that the Lean backend emitted, or null if there

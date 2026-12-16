@@ -1992,7 +1992,7 @@ void LeanMetaReduce::finalizeChecker()
   Trace("lean-meta") << "Write lean-defs " << outPath << std::endl;
 }
 
-std::string LeanMetaReduce::getParserOpTerm(const std::string& surface) const
+std::string LeanMetaReduce::getParserOpHead(const std::string& surface) const
 {
   for (const ParserOp& op : d_parserOps)
   {
@@ -2001,10 +2001,25 @@ std::string LeanMetaReduce::getParserOpTerm(const std::string& surface) const
         && d_emittedUserOps.find(std::make_pair(generated, 0))
                != d_emittedUserOps.end())
     {
-      return "(Term.UOp UserOp." + generated + ")";
+      return "(.uop UserOp." + generated + ")";
     }
   }
   return std::string();
+}
+
+size_t LeanMetaReduce::getParserDefn(const std::string& params,
+                                     const std::string& body)
+{
+  std::pair<std::string, std::string> defn(params, body);
+  for (size_t i = 0, ndefns = d_parserDefns.size(); i < ndefns; i++)
+  {
+    if (d_parserDefns[i] == defn)
+    {
+      return i;
+    }
+  }
+  d_parserDefns.push_back(defn);
+  return d_parserDefns.size() - 1;
 }
 
 const LeanMetaReduce::ParserOp* LeanMetaReduce::getParserOpForGenerated(
@@ -2024,21 +2039,18 @@ void LeanMetaReduce::printParserOp(const ParserOp& op,
                                    const std::string& name,
                                    std::ostream& ops)
 {
+  // The head of the operator, as data: Eo.parserHeadTerm gives the term it
+  // denotes, of the operator applied to its indices.
   std::string generated = cleanSmtId(op.d_generated);
-  std::stringstream term;
+  std::stringstream head;
   if (op.d_indexArity == 0)
   {
-    term << "(Term.UOp UserOp." << generated << ")";
+    head << ".uop UserOp." << generated;
   }
   else
   {
-    term << "(Term.UOp" << op.d_indexArity << " UserOp" << op.d_indexArity
-         << "." << generated;
-    for (size_t i = 0; i < op.d_indexArity; ++i)
-    {
-      term << " x" << (i + 1);
-    }
-    term << ")";
+    head << ".uop" << op.d_indexArity << " UserOp" << op.d_indexArity << "."
+         << generated;
   }
 
   std::string arity;
@@ -2052,39 +2064,36 @@ void LeanMetaReduce::printParserOp(const ParserOp& op,
   }
   else if (op.d_attr == "left-assoc-nil")
   {
-    arity = ".leftAssocNil (parserNil " + term.str() + ")";
+    arity = ".leftAssocNil .typed";
   }
   else if (op.d_attr == "right-assoc-nil")
   {
-    arity = ".rightAssocNil (parserNil " + term.str() + ")";
+    arity = ".rightAssocNil .typed";
   }
   else if (op.d_attr == "left-assoc-ns-nil")
   {
-    arity = ".leftAssocNonSingletonNil (parserNil " + term.str() + ")";
+    arity = ".leftAssocNonSingletonNil .typed";
   }
   else if (op.d_attr == "right-assoc-ns-nil")
   {
-    arity = ".rightAssocNonSingletonNil (parserNil " + term.str() + ")";
+    arity = ".rightAssocNonSingletonNil .typed";
   }
   else if (op.d_attr == "arg-list")
   {
     // The unary operator gathers all of its explicit arguments into a list,
     // e.g. `(distinct a b c)` denotes `(distinct (@tlist a b c))`.
-    std::string consTerm = getParserOpTerm(op.d_connector);
-    if (!consTerm.empty())
+    std::string consHead = getParserOpHead(op.d_connector);
+    if (!consHead.empty())
     {
-      arity = ".argList (fun ts => Logos.Parser.rightAssocNil Term.Apply "
-              + consTerm + " (parserNil " + consTerm + ") ts)";
+      arity = ".argList " + consHead;
     }
   }
   else if (op.d_attr == "chainable" || op.d_attr == "pairwise")
   {
-    std::string connectorTerm = getParserOpTerm(op.d_connector);
-    if (!connectorTerm.empty())
+    std::string connectorHead = getParserOpHead(op.d_connector);
+    if (!connectorHead.empty())
     {
-      arity = "." + op.d_attr
-              + " (fun ts => Logos.Parser.rightAssocNil Term.Apply "
-              + connectorTerm + " (parserNil " + connectorTerm + ") ts)";
+      arity = "." + op.d_attr + " " + connectorHead;
     }
   }
   // A binder takes its arguments as they are, but its first may instead be a
@@ -2093,7 +2102,7 @@ void LeanMetaReduce::printParserOp(const ParserOp& op,
   // `(forall (eo::List::cons x eo::List::nil) F)` in CPC. The connector and
   // the binder are looked up in the signature, and the list ends in the nil of
   // the connector at the type of the list, which is the type of the binder's
-  // first argument.
+  // first argument. Both are terms of the parser's table of defined terms.
   std::string binder;
   if (op.d_attr == "binder")
   {
@@ -2121,9 +2130,13 @@ void LeanMetaReduce::printParserOp(const ParserOp& op,
       printEmbTerm(cons, consTerm, MetaKind::NONE, false);
       std::stringstream listTypeTerm;
       printEmbTerm(listType, listTypeTerm, MetaKind::NONE, false);
-      binder = "(fun vs => Logos.Parser.rightAssocNil Term.Apply "
-               + consTerm.str() + " (fun _ => __eo_nil " + consTerm.str() + " "
-               + listTypeTerm.str() + ") vs)";
+      size_t consDefn = getParserDefn("", consTerm.str());
+      size_t nilDefn = getParserDefn("", "(__eo_nil " + consTerm.str() + " "
+                                             + listTypeTerm.str() + ")");
+      std::stringstream ssb;
+      ssb << "{ cons := .defn " << consDefn << ", nil := .defn " << nilDefn
+          << " }";
+      binder = ssb.str();
       d_parserHasBinder = true;
     }
     else
@@ -2143,6 +2156,7 @@ void LeanMetaReduce::printParserOp(const ParserOp& op,
   // emit Lean that will not compile.
   if (arity.rfind(".leftAssocNil", 0) == 0
       || arity.rfind(".leftAssocNonSingletonNil", 0) == 0
+      || arity.rfind(".rightAssocNonSingletonNil", 0) == 0
       || arity.rfind(".pairwise", 0) == 0)
   {
     Warning() << "Lean parser: operator " << name
@@ -2153,23 +2167,12 @@ void LeanMetaReduce::printParserOp(const ParserOp& op,
   ops << "  { name := " << quoteLeanString(name) << std::endl;
   ops << "    indexArity := " << op.d_indexArity << std::endl;
   ops << "    arity := " << arity << std::endl;
-  ops << "    build := fun" << std::endl;
-  ops << "      | [";
-  for (size_t i = 0; i < op.d_indexArity; ++i)
-  {
-    if (i > 0)
-    {
-      ops << ", ";
-    }
-    ops << "x" << (i + 1);
-  }
-  ops << "] => some " << term.str() << std::endl;
   if (binder.empty())
   {
-    ops << "      | _ => none }," << std::endl;
+    ops << "    head := " << head.str() << " }," << std::endl;
     return;
   }
-  ops << "      | _ => none" << std::endl;
+  ops << "    head := " << head.str() << std::endl;
   ops << "    binder := some " << binder << " }," << std::endl;
 }
 
@@ -2233,12 +2236,45 @@ void LeanMetaReduce::finalizeParser()
 
   // The variables a binder binds are `(eo::var name type)`; a calculus with no
   // binder is left without them, which is what Logos.Parser defaults to.
-  std::string mkVar;
+  std::string builderVar;
   if (d_parserHasBinder)
   {
-    mkVar =
-        "  mkVar := some fun name ty => "
-        "Term.Var (Term.String (native_string_lit name)) ty\n";
+    builderVar =
+        "  var := some fun name ty => ParserTerm.ofTerm "
+        "(Term.Var (Term.String (native_string_lit name)) ty.value)\n";
+  }
+
+  // A head for the operators of each number of indices the calculus has, the
+  // same check printTheoryOpDefs makes for the constructors of Term.
+  std::stringstream headCtors;
+  std::stringstream headTerms;
+  for (size_t n = 1; n <= s_maxIndexArity; n++)
+  {
+    if (d_embedTOpDt[n].str().empty())
+    {
+      continue;
+    }
+    headCtors << "  /-- An operator of the signature with " << n
+              << (n == 1 ? " index" : " indices") << ", `Term.UOp" << n
+              << " op`. -/" << std::endl;
+    headCtors << "  | uop" << n << " (op : UserOp" << n << ")" << std::endl;
+    headTerms << "  | .uop" << n << " op, [";
+    for (size_t i = 0; i < n; i++)
+    {
+      headTerms << (i == 0 ? "" : ", ") << "x" << (i + 1);
+    }
+    headTerms << "] => some (.UOp" << n << " op";
+    for (size_t i = 0; i < n; i++)
+    {
+      headTerms << " x" << (i + 1);
+    }
+    headTerms << ")" << std::endl;
+  }
+  std::stringstream defns;
+  for (size_t i = 0, ndefns = d_parserDefns.size(); i < ndefns; i++)
+  {
+    defns << "  | " << i << ", [" << d_parserDefns[i].first << "] => some "
+          << d_parserDefns[i].second << std::endl;
   }
 
   // Testers and updaters carry a generic datatype operator as their index,
@@ -2249,17 +2285,22 @@ void LeanMetaReduce::finalizeParser()
   std::string indexedView;
   if (!d_embedTOpDt[1].str().empty())
   {
-    indexedView = "  | .UOp1 op index => .indexed (Term.UOp1 op) index\n";
+    indexedView =
+        "  | .UOp1 op index => .indexed (fun i => .ofTerm (.UOp1 op i.value)) "
+        "(.ofTerm index)\n";
   }
 
   const std::string outPath = emitResourceFile(
       "plugins/lean_meta/lean_meta_parser.lean",
       "plugins/lean_meta/lean_meta_parser_gen.lean",
       {{"$LEAN_PARSER_OPS$", ops.str()},
+       {"$LEAN_PARSER_HEAD_CTORS$", headCtors.str()},
+       {"$LEAN_PARSER_HEAD_TERMS$", headTerms.str()},
+       {"$LEAN_PARSER_DEFNS$", defns.str()},
        {"$LEAN_PARSER_RULES$", rules.str()},
        {"$LEAN_PARSER_MACROS$", defMacros.str()},
        {"$LEAN_PARSER_INDEXED_VIEW$", indexedView},
-       {"$LEAN_PARSER_MK_VAR$", mkVar}});
+       {"$LEAN_PARSER_BUILDER_VAR$", builderVar}});
   Trace("lean-meta") << "Write lean parser " << outPath << std::endl;
 }
 
@@ -2348,9 +2389,8 @@ void LeanMetaReduce::finalizeParseDefs(const std::set<std::string>& opNames,
       ops << "  { name := " << quoteLeanString(surface) << std::endl;
       ops << "    indexArity := 0" << std::endl;
       ops << "    arity := .exact 0" << std::endl;
-      ops << "    build := fun" << std::endl;
-      ops << "      | [] => some " << bodyTerm.str() << std::endl;
-      ops << "      | _ => none }," << std::endl;
+      ops << "    head := .defn " << getParserDefn("", bodyTerm.str()) << " },"
+          << std::endl;
       continue;
     }
     // A definition that takes arguments is a macro, which the parser expands
@@ -2374,17 +2414,16 @@ void LeanMetaReduce::finalizeParseDefs(const std::set<std::string>& opNames,
       continue;
     }
     const std::string opName = mkParseDefName(surface);
+    std::stringstream pattern;
+    for (size_t i = 0, nbinders = binders.size(); i < nbinders; i++)
+    {
+      pattern << (i == 0 ? "" : ", ") << binders[i];
+    }
     ops << "  { name := " << quoteLeanString(opName) << std::endl;
     ops << "    indexArity := " << params.size() << std::endl;
     ops << "    arity := .exact 0" << std::endl;
-    ops << "    build := fun" << std::endl;
-    ops << "      | [";
-    for (size_t i = 0, nbinders = binders.size(); i < nbinders; i++)
-    {
-      ops << (i == 0 ? "" : ", ") << binders[i];
-    }
-    ops << "] => some " << bodyTerm.str() << std::endl;
-    ops << "      | _ => none }," << std::endl;
+    ops << "    head := .defn " << getParserDefn(pattern.str(), bodyTerm.str())
+        << " }," << std::endl;
     macros << "  (" << quoteLeanString(surface) << "," << std::endl;
     macros << "    { params := [";
     std::vector<std::string> args;
