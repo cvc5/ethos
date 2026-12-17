@@ -94,23 +94,20 @@ each computed at most once, from the types of the parts of a term
 abbrev ParserTerm := Logos.Parser.Typed Term
 
 /--
-The types of the lists of variables that binders take, whose value typing
-inspects (`Logos.Parser.Typing.inspects`).
+The types of arguments whose values `__eo_typeof` uses in this signature.
+For example, if `ff.value p x` has type `FiniteField p`, the parser must keep
+the integer `p` when computing the type.
 -/
-private def parserListTypes : List Term :=
-  ((parserOps.filterMap (·.binder)).filterMap fun b =>
-    (parserHeadTerm b.nil []).map __eo_typeof).eraseDups
+private def parserInspectedTypes : List Term := [$LEAN_PARSER_INSPECTED_TYPES$]
 
 /--
-How terms are typed.  An argument is replaced by a constant of its type in the
-skeleton of an application unless it is a type or a variable list, whose value
-typing inspects; `scripts/check-parser-tables.py` checks that CPC's typing
-inspects no others.
+The skeleton of an application keeps arguments of each inspected type and
+replaces the others with constants of their types.
 -/
 def parserTyping : Logos.Parser.Typing Term where
   typeOf := __eo_typeof
   apply := .Apply
-  inspects ty := ty == .Type || parserListTypes.contains ty
+  inspects := parserInspectedTypes.contains
   placeholder := .UConst 0
 
 /-- A term built as it is, typed at most once. -/

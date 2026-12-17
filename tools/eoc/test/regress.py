@@ -309,6 +309,34 @@ def misordered(build_dir):
   return wrong
 
 
+def parser_typing_error(build_dir):
+  """The parser must keep the modulus of ff.value (tests/ff-nil.eo).
+
+  The second operator needs an integer too, but its Boolean index is already
+  part of its head. Neither operator needs the parser to keep Boolean arguments.
+  """
+  signature = """
+(declare-const Int Type)
+(declare-const FiniteField (-> Int Type))
+(declare-parameterized-const ff.value ((p Int)) (-> Int (FiniteField p)))
+(declare-const T (-> Bool Int Type))
+(declare-parameterized-const f ((b Bool :opaque) (i Int)) (-> Int (T b i)))
+(declare-rule r ((F Bool)) :premises (F) :conclusion F)
+"""
+  semantics = """
+(define-symbol FiniteField (p) :type Int)
+(define-symbol ff.value (p x) :term x)
+(define-symbol T (b i) :type Int)
+(define-symbol f (b i x) :term x)
+"""
+  taken, said, lean = compiled(signature, INTEGERS, semantics, build_dir)
+  if not taken:
+    return 'could not compile the parser typing test: ' + said[-300:]
+  if 'parserInspectedTypes : List Term := [(Term.UOp UserOp.Int)]' not in lean:
+    return 'expected the parser to inspect exactly the arguments of type Int'
+  return None
+
+
 def miskept(build_dir):
   """What is wrong with how KEPT is compiled, if anything: it is kept in a
   calculus with datatypes, and not in one without."""
@@ -553,7 +581,10 @@ def main():
   kept = miskept(build_dir)
   if kept is not None:
     report.error('a program over datatypes that says :keep ' + kept)
-  if wrong or order or kept is not None:
+  typing = parser_typing_error(build_dir)
+  if typing is not None:
+    report.error(typing)
+  if wrong or order or kept is not None or typing is not None:
     return 1
   if a.update:
     write_expected(found)

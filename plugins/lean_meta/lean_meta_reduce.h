@@ -492,6 +492,8 @@ class LeanMetaReduce : public MetaReducePlugin
   bool d_parserHasBinder = false;
   /** Parser operator records received through desugaring echo metadata. */
   std::vector<ParserOp> d_parserOps;
+  /** Types of ordinary arguments whose values $eo_typeof inspects. */
+  std::vector<Expr> d_parserInspectedTypes;
   /** Surface/generated proof-rule names received through echo metadata. */
   std::vector<std::pair<std::string, std::string>> d_parserRules;
   /**

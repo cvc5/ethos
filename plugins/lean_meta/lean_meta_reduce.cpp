@@ -1670,6 +1670,21 @@ void LeanMetaReduce::finalizeDecl(const Expr& e)
         << "; declare the wider constructor in eo_desugar_native.eo and raise "
            "s_maxIndexArity to match";
     d_emittedUserOps.insert(std::make_pair(cname, uarity));
+    if (d_generateParser)
+    {
+      // Desugar::finalizeDeclaration passes the value of a quoted parameter
+      // to $eo_typeof's helper along with its type. CmdParser requires that
+      // type to be ground. Start after the opaque indices, which the parser
+      // keeps in the operator head regardless of their type.
+      std::vector<Expr> args = retType.getFunctionType().first;
+      for (const Expr& arg : args)
+      {
+        if (arg.getKind() == Kind::QUOTE_TYPE)
+        {
+          d_parserInspectedTypes.push_back(arg[0].getType());
+        }
+      }
+    }
     std::stringstream& etd = d_embedTOpDt[uarity];
     etd << "  | " << cname << " : UserOp";
     if (uarity>0)
@@ -2234,6 +2249,17 @@ void LeanMetaReduce::finalizeParser()
   std::stringstream defMacros;
   finalizeParseDefs(opNames, ops, defMacros);
 
+  std::stringstream inspectedTypes;
+  std::set<Expr> seenTypes;
+  for (const Expr& type : d_parserInspectedTypes)
+  {
+    if (seenTypes.insert(type).second)
+    {
+      inspectedTypes << (seenTypes.size() == 1 ? "" : ", ");
+      printEmbTerm(type, inspectedTypes, MetaKind::NONE, false);
+    }
+  }
+
   // The variables a binder binds are `(eo::var name type)`; a calculus with no
   // binder is left without them, which is what Logos.Parser defaults to.
   std::string builderVar;
@@ -2299,6 +2325,7 @@ void LeanMetaReduce::finalizeParser()
        {"$LEAN_PARSER_DEFNS$", defns.str()},
        {"$LEAN_PARSER_RULES$", rules.str()},
        {"$LEAN_PARSER_MACROS$", defMacros.str()},
+       {"$LEAN_PARSER_INSPECTED_TYPES$", inspectedTypes.str()},
        {"$LEAN_PARSER_INDEXED_VIEW$", indexedView},
        {"$LEAN_PARSER_BUILDER_VAR$", builderVar}});
   Trace("lean-meta") << "Write lean parser " << outPath << std::endl;
