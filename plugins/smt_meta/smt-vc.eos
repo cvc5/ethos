@@ -173,6 +173,9 @@
 (define-native-method mod_by_zero_id
   :smt-impl "(define-fun mod_by_zero_id () String \"@mod_by_zero\")")
 
+(define-native-method map_diff_id
+  :smt-impl "(define-fun map_diff_id () String \"@map_diff\")")
+
 (define-native-method wrong_apply_sel_id
   :smt-impl "(define-fun wrong_apply_sel_id ((x Nat) (y Nat)) String
   (str.++ \"@wrong_apply_sel_\" (str.from_int (nat.to_int x)) \"_\" (str.from_int (nat.to_int y))))")
@@ -362,7 +365,7 @@
   :smt-impl "(declare-fun str_occur_index_re ((Seq vsm.Value) RegLan Int) Int)")
 
 (define-native-method eval_map_diff
-  :smt-impl "(declare-fun eval_map_diff (SmtModel msm.Map msm.Map) vsm.Value)")
+  :smt-impl "(declare-fun eval_map_diff (SmtModel msm.Map msm.Map vsm.Value) vsm.Value)")
 
 (define-native-method eval_seq_diff
   :smt-impl "(declare-fun eval_seq_diff (ssm.Seq ssm.Seq) vsm.Value)")

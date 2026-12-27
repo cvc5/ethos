@@ -388,6 +388,9 @@ def native_str_to_lower : native_String -> native_String
 (define-native-method mod_by_zero_id
   :lean-impl "def native_mod_by_zero_id : native_String := (native_string_lit \"@mod_by_zero\")")
 
+(define-native-method map_diff_id
+  :lean-impl "def native_map_diff_id : native_String := (native_string_lit \"@map_diff\")")
+
 (define-native-method wrong_apply_sel_id
   :lean-impl "def native_wrong_apply_sel_id (n m : native_Nat) : native_String :=
   (native_string_lit \"@wrong_apply_sel_\") ++ (native_string_lit (toString n)) ++ (native_string_lit \"_\") ++ (native_string_lit (toString m))")
@@ -699,11 +702,10 @@ macro_rules
 
 (define-native-method eval_map_diff
   :lean-impl "macro_rules
-  | `(native_eval_map_diff $M $m1 $m2) => do
+  | `(native_eval_map_diff $M $m1 $m2 $pick) => do
       let lookupId := Lean.mkIdent `__smtx_map_lookup
       let typeofMapValueId := Lean.mkIdent `__smtx_typeof_map_value
       let typeofValueId := Lean.mkIdent `__smtx_typeof_value
-      let typeDefaultId := Lean.mkIdent `__smtx_type_default
       let canonId := Lean.mkIdent `__smtx_value_canonical
       let usortDomId := Lean.mkIdent `SmtModel.usortDom
       `(by
@@ -711,15 +713,16 @@ macro_rules
           exact
             match ($typeofMapValueId $m1, $typeofMapValueId $m2) with
             | (SmtType.Map T1 U1, SmtType.Map T2 U2) =>
+                let differs (i : SmtValue) : Prop :=
+                  $typeofValueId i = T1 ∧
+                    $canonId ($usortDomId $M) i = true ∧
+                      native_veq ($lookupId $m1 i) ($lookupId $m2 i) = false
                 native_ite (native_and (native_Teq T1 T2) (native_Teq U1 U2))
-                  (if hDiff :
-                      ∃ i : SmtValue,
-                        $typeofValueId i = T1 ∧
-                          $canonId ($usortDomId $M) i = true ∧
-                            native_veq ($lookupId $m1 i) ($lookupId $m2 i) = false then
-                    Classical.choose hDiff
+                  -- Keep the model's choice unless it misses an existing difference.
+                  (if hDiff : (∃ i, differs i) ∧ ¬ differs $pick then
+                    Classical.choose hDiff.1
                   else
-                    $typeDefaultId T1)
+                    $pick)
                   SmtValue.NotValue
             | _ => SmtValue.NotValue)")
 
