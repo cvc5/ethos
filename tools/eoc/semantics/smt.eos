@@ -591,6 +591,26 @@
   )
 )
 
+; A selector on the wrong constructor is a model function indexed by
+; constructor and field. Its type distinguishes the datatype and result.
+(declare-native sel_prefix () :op "\"@wrong_apply_sel_\"")
+(declare-native sel_sep () :op "\"_\"")
+(declare-native wrong_apply_sel_id ((n <nat>) (m <nat>))
+  :is ("str_concat" "sel_prefix"
+        ("str_concat" ("n_to_str" n)
+          ("str_concat" "sel_sep" ("n_to_str" m)))))
+
+(program $smtx_dt_sel_fallback
+  ((M SmtModel) (s <string>) (dd SmtDatatypeDecl) (n <nat>) (m <nat>))
+  :keep
+  :signature (SmtModel <string> SmtDatatypeDecl <nat> <nat>) SmtValue
+  (
+  (($smtx_dt_sel_fallback M s dd n m)
+    ("model_lookup" M ("wrong_apply_sel_id" n m)
+      (FunType (Datatype s dd) ($smtx_ret_typeof_sel s dd n m))))
+  )
+)
+
 (program $smtx_dtc_resolve
   ((s <string>) (T SmtType) (c SmtDatatypeCons) (dd SmtDatatypeDecl))
   :signature (SmtDatatypeCons SmtDatatypeDecl) SmtDatatypeCons
@@ -1260,6 +1280,8 @@ decreasing_by
 ; Division and remainder agree with the total ones away from zero, and at zero
 ; are what the model says they are, so each says its own case rather than a
 ; rule: it is the model it has to reach for.
+(declare-native div_by_zero_id () :op "\"@div_by_zero\"")
+
 (define-symbol div (x y)
   :typeof (of2 Int Int Int x y)
   :value (eo::define ((a x)) (eo::define ((b y))
@@ -1270,6 +1292,8 @@ decreasing_by
 (define-symbol mod_total (x y)
   :typeof (of2 Int Int Int x y)
   :eval ((smt.numeral x) (smt.numeral y)) (smt.numeral ("mod_total" x y)))
+
+(declare-native mod_by_zero_id () :op "\"@mod_by_zero\"")
 
 (define-symbol mod (x y)
   :typeof (of2 Int Int Int x y)
@@ -1287,11 +1311,13 @@ decreasing_by
   :eval ((smt.numeral x) (smt.numeral y)) (smt.real ("mk_real" x y))
   :eval ((smt.real qx) (smt.real qy)) (smt.real ("rdiv_total" qx qy)))
 
+(declare-native qdiv_by_zero_id () :op "\"@qdiv_by_zero\"")
+
 (define-symbol / (x y)
   :typeof ($smtx_typeof_arith_overload_op_2_ret x y Real)
   :value (eo::define ((q1 ($smtx_to_real_coerce x))) (eo::define ((q2 ($smtx_to_real_coerce y)))
            (ite (= q2 smt.r_zero)
-             (apply M ("model_lookup" M "/_by_zero_id" (FunType Real Real)) q1)
+             (apply M ("model_lookup" M "qdiv_by_zero_id" (FunType Real Real)) q1)
              (/_total q1 q2)))))
 
 ;-----------------------------------------------------------------------------
@@ -1909,6 +1935,8 @@ decreasing_by
   )
 )
 
+(declare-native oob_seq_nth_id () :op "\"@oob_seq_nth\"")
+
 (program $smtx_seq_nth_wrong
   ((M SmtModel) (s SmtSeq) (n <numeral>) (T SmtType))
   :signature (SmtModel SmtSeq <numeral> SmtType) SmtValue
@@ -1992,7 +2020,7 @@ decreasing_by
 
 (define-symbol str.from_int (i)
   :typeof (of1 Int String i)
-  :eval ((smt.numeral i)) (of_text ("str.from_int" i)))
+  :eval ((smt.numeral i)) (of_text ("str_from_int" i)))
 
 (define-symbol str.< (s t)
   :typeof (of2 String String Bool s t)

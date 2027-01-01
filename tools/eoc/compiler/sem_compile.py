@@ -8,8 +8,8 @@ signatures written directly in the deep embedding, i.e.
                       how each symbol of the input transforms into the
                       SMT-LIB one
 
-Beside those it compiles the sets that are fixed rather than named by a run:
-the native layer of each backend, and the aggregates of the deep embedding,
+It also compiles the native layers, including the definitions of the selected
+semantics, and the aggregates of the deep embedding,
 plugins/model_smt/model_smt.eos, which is written into the head of each of the
 two files above and says how the stage that reads them is to take them apart.
 
@@ -49,7 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import report  # noqa: E402
 import sem_features  # noqa: E402
 import sem_target  # noqa: E402
-from sem_lang import (CASE_OF, counts, declared_type,  # noqa: E402
+from sem_lang import (CASE_OF, applied, counts, declared_type,  # noqa: E402
                       defined_names, die, excluded_features, excludes,
                       given_cases, lean_clauses,
                       program_signatures, read_config, read_macros, read_text,
@@ -94,11 +94,6 @@ CONFIGS = (os.path.join(SEM, 'smt.eos'),
 # what a file is called.
 SHIPPED = ((CONFIGS[0], True), (CONFIGS[1], False))
 
-# The native layer of the Lean backend: what the generated Lean is written over
-# and no compiler writes. It is one set, and a fixed one -- there is one such
-# layer, not one per input -- so it is compiled beside the two above rather
-# than named by an option. It stands in the plugin that reads what it compiles
-# to, since it is of that backend and of nothing else.
 # The natives of the embedding: what a signature written in it may call that no
 # compiler writes, and what each argument of one is. The desugar layer carries a
 # declaration of each, which is what says one exists and what it takes; that
@@ -134,6 +129,8 @@ DESUGAR_CONFIG = os.path.join(ROOT, 'plugins', 'desugar', 'desugar.eos')
 AGGREGATE_TEMPLATE = os.path.join(ROOT, 'plugins', 'model_smt', 'model_smt.eo')
 DESUGAR_TEMPLATE = os.path.join(ROOT, 'plugins', 'desugar', 'eo_desugar.eo')
 
+# The layers start with the built-in primitives. The selected semantics
+# contribute named definitions over those primitives for this run.
 NATIVE_CONFIG = os.path.join(ROOT, 'plugins', 'lean_meta', 'lean.eos')
 NATIVE_TARGET = os.path.join(OUT, 'lean_native.lean')
 VC_CONFIG = os.path.join(ROOT, 'plugins', 'smt_meta', 'smt-vc.eos')
@@ -977,20 +974,19 @@ def is_config(path):
   signature written out never does: it is written in the embedding throughout.
   """
   try:
-    return any(line.startswith('(define-symbol ')
+    return any(line.startswith(('(define-symbol ', '(declare-native '))
                for line in read_text(path).split('\n'))
   except OSError:
     return False
 
 
-def compile_config(config, vocab, macros):
+def compile_config(config, blocks, vocab, macros):
   """Render every block one set holds, in the order its files give them.
 
   A block whose whole of what it says reaches another file is no block of this
   one and is left out, which a method that only says :lean is.
   """
-  blocks = read_config(config.files, config.decls)
-  ctx = Ctx(blocks, 'semantics/' + config.name, vocab.extended(blocks), macros,
+  ctx = Ctx(blocks, 'semantics/' + config.name, vocab, macros,
             config.decls)
   out = [(b.name, with_needs(t))
          for b, t in ((b, b.render(ctx)) for b in blocks) if t]
@@ -1040,35 +1036,9 @@ def check_distinct(configs):
     roles.add(where)
 
 
-def target_blocks(sets):
-  """The blocks of the set that is the target, for the vocabulary of the rest.
-
-  An input is compiled *through* the target, so a symbol the target declares is
-  one an input may name -- the bit-vector literal is, and so is each binder --
-  and what each place of that symbol is of is what says how an argument written
-  there is transformed. Reading the target is what puts that in reach; without
-  it an argument falls back to the level around it, and a native written under
-  a symbol that takes one comes out wrapped as a term.
-
-  The target is read whether or not this run compiles it, since an input set
-  compiled on its own is written against it just the same. Which set is the
-  target is the role a run gave it, never what its file is called, see role_of.
-  """
-  path = next((p for p, t in sets if t),
-              next((c for c, t in SHIPPED if t), None))
-  if path is None:
-    return []
-  config = read_config_file(path, True)
-  return read_config(config.files, config.decls)
-
-
-def compile_all(sets):
-  """Every set, as (config, blocks) pairs.
-
-  `sets` is (path, is_target) pairs: which shape a set compiles to is said by
-  the role the run gives it, see read_config_file. A set that is not the target
-  is compiled against the target's own blocks as well as the vocabulary of the
-  embedding, see target_blocks.
+def compile_run(sets):
+  """Compile the target first. The input sees its vocabulary, including its
+  local natives. Neither set can change the vocabulary of a later run.
   """
   vocab = read_vocabulary(VOCAB_FILES,
                           [(NATIVE_DEFS_TARGET, natives().defs)],
@@ -1076,10 +1046,24 @@ def compile_all(sets):
   macros = read_macros(MACRO_FILES)
   configs = [read_config_file(p, t) for p, t in sets]
   check_distinct(configs)
-  target = target_blocks(sets)
-  return [(c, compile_config(c, vocab if c.is_target else vocab.extended(target),
-                             macros))
-          for c in configs]
+  # Even an input compiled on its own is written against the shipped target.
+  ordered = sorted(configs, key=lambda c: not c.is_target)
+  if not ordered or not ordered[0].is_target:
+    ordered.insert(0, read_config_file(CONFIGS[0], True))
+  compiled = {}
+  for config in ordered:
+    blocks = read_config(config.files, config.decls)
+    vocab = vocab.extended(blocks)
+    if config in configs:
+      compiled[config] = compile_config(config, blocks, vocab, macros)
+  layers = [(layer, compile_native(layer)) for layer in LAYERS]
+  add_local_natives(vocab, layers)
+  return [(c, compiled[c]) for c in configs], layers
+
+
+def compile_all(sets):
+  """The compiled signatures in the order the caller named them."""
+  return compile_run(sets)[0]
 
 
 # -----------------------------------------------------------------------------
@@ -1230,8 +1214,8 @@ GENERATED FILE -- do not edit.
 Compiled from %s by tools/eoc/compiler/sem_compile.py, which is where a
 definition of the layer is to be changed or added.
 
-The layer is what the generated %s is allowed to call that the compiler
-does not write itself. A block runs from its `$native` line to the next one
+The layer contains the primitives and local definitions used by generated
+%s. A block runs from its `$native` line to the next one
 and is the unit the %s stage keeps or drops.
 
 The line says everything the stage has to know about the block:
@@ -1311,7 +1295,7 @@ EMBED_NAME = re.compile(r"\b(eo|sm|tsm|vsm|msm|ssm)\.")
 LEAN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_'?!]*")
 
 # A symbol as SMT-LIB writes one, which is what the names of that layer are
-# spelled with: int.to_nat, nat.+, /_by_zero_id.
+# spelled with: int.to_nat, nat.+, str.++.
 SMT_NAME = re.compile(r"[A-Za-z0-9~!@%^&*_+=<>.?/-]+")
 
 
@@ -1339,7 +1323,7 @@ def vc_needs(text):
   return 'Embed' if EMBED_NAME.search(text) else 'Vc'
 
 
-def native_deps(layer, natives):
+def native_deps(layer, natives, start=0):
   """Fill in what each entry of the layer calls.
 
   The text an entry is says what it calls by naming it, so the edges are read
@@ -1348,8 +1332,10 @@ def native_deps(layer, natives):
   layer does not declare is one of the language's own and is no edge.
   """
   declared = {n for e in natives for n in e.names}
-  for e in natives:
-    named = declared.intersection(layer.token.findall(e.text))
+  for e in natives[start:]:
+    # A name inside a local string literal is data, never a dependency.
+    text = re.sub(r'"[^"]*"', '', e.text) if start else e.text
+    named = declared.intersection(layer.token.findall(text))
     e.deps = sorted(named.difference(e.names))
 
 
@@ -1423,6 +1409,112 @@ def compile_native(layer):
                                    e.has('keep')))
   native_deps(layer, config.natives)
   return config
+
+
+# Unlike a backend implementation, a local native is a typed expression.
+# Argument types come from natives.eos. These are the result types and Lean
+# spellings of the primitive operators available in such expressions.
+NATIVE_RESULTS = {
+    'str.++': ('String', 'str_concat'),
+    'str.from_int': ('String', 'str_from_int'),
+    'nat.to_int': ('Int', 'nat_to_int'),
+}
+NativeExpr = collections.namedtuple('NativeExpr', 'sort lean smt')
+
+
+def native_literal(op, what):
+  """A literal accepted by both backends. In particular an operator name or
+  a fragment of backend code is never a literal."""
+  if op in ('true', 'false'):
+    return NativeExpr('Bool', op, op)
+  if re.fullmatch(r'0|[1-9][0-9]*', op):
+    return NativeExpr('Int', op, op)
+  if (len(op) >= 2 and op[0] == op[-1] == '"'
+      and all(' ' <= c <= '~' and c not in '"\\' for c in op[1:-1])):
+    return NativeExpr('String', '(native_string_lit %s)' % op, op)
+  die('%s: expected a native literal, got %s' % (what, op))
+
+
+def native_expr(node, env, shared, local, what):
+  """Expand shared :is definitions, but keep references to named locals."""
+  if node.is_sym() and node.val in env:
+    return env[node.val]
+  head, args = ((node.head(), node.items[1:]) if node.kind == 'list'
+                else (node, []))
+  if head is None or head.kind != 'str':
+    die('%s: expected a parameter or native, got %s' % (what, node.raw))
+  name = head.val
+  if name in local:
+    types, result = local[name]
+    lean = op = name
+  elif name in shared:
+    entry, types = shared[name]
+    op = entry.get('op').val if entry.has('op') else name
+  else:
+    die('%s: unknown native %s' % (what, name))
+  if len(args) != len(types):
+    die('%s: %s takes %d arguments, got %d' % (what, name, len(types), len(args)))
+  values = [native_expr(a, env, shared, local, what) for a in args]
+  for t, value in zip(types, values):
+    if value.sort != t:
+      die('%s: %s expects %s, got %s' % (what, name, t, value.sort))
+  if name in shared:
+    if entry.has('is'):
+      return native_expr(entry.get('is'), dict(zip(entry.params, values)),
+                         shared, local, what)
+    if op not in NATIVE_RESULTS:
+      if not args:
+        return native_literal(op, what)
+      die('%s: no native result type for %s' % (what, name))
+    result, lean = NATIVE_RESULTS[op]
+  return NativeExpr(result, applied('native_' + lean, [v.lean for v in values]),
+                    applied(op, [v.smt for v in values]))
+
+
+def add_local_natives(vocab, layers):
+  """Compile both definitions together, in declaration order. Only earlier
+  declarations are available to a body, so there are no recursive aliases."""
+  if not vocab.local:
+    return
+  shared = {e.name: (e, [t.removeprefix('$native_') for t in ts])
+            for e, ts in natives().entries}
+  local = {}
+  for name, e in vocab.local.items():
+    what = 'declare-native ' + name
+    if name in native_names() or name in vocab.ops or name in (
+        'as', 'exists', 'forall', 'let', 'match', 'par'):
+      die('%s: already defined in the native layer' % what)
+    if len(e.params) > 5:
+      die('%s: the embedding supports at most five arguments' % what)
+    types = []
+    for t in e.types:
+      if t is None or not t.is_sym() or t.val not in vocab.spellings:
+        die('%s: expected a native parameter type' % what)
+      types.append(vocab.spellings[t.val])
+    params = [('_arg%d' % i, t) for i, t in enumerate(types)]
+    if set(e.attrs) == {'op'} and not params and e.get('op').kind == 'str':
+      body = native_literal(e.get('op').val, what)
+    elif set(e.attrs) == {'is'}:
+      env = {v: NativeExpr(t, x, x) for v, (x, t) in zip(e.params, params)}
+      body = native_expr(e.get('is'), env, shared, local, what)
+    else:
+      die('%s: use :op with a nullary literal or :is with a native expression'
+          % what)
+    local[name] = types, body.sort
+    for layer, config in layers:
+      if layer.attr == 'lean-impl':
+        binders = ''.join(' (%s : native_%s)' % p for p in params)
+        text = 'def native_%s%s : native_%s := %s' % (
+            name, binders, body.sort, body.lean)
+      else:
+        binders = ' '.join('(%s %s)' % p for p in params)
+        text = '(define-fun %s (%s) %s %s)' % (name, binders, body.sort, body.smt)
+      config.natives.append(Native([layer.spell(name)], layer.needs(''),
+                                   text, [], False))
+  # The shared layer cannot depend on a local definition, even if its
+  # implementation happens to use the same word as a parameter.
+  for layer, config in layers:
+    native_deps(layer, config.natives, len(config.natives) - len(local))
 
 
 # A name of the embedding as the text of a native spells it: a constructor or a
@@ -1507,6 +1599,7 @@ def compile_to_files(sets=SHIPPED, out_dir=None, without=()):
   reads a signature already compiled without some has to give.
   """
   use_features(sets, without)
+  compiled, layers = compile_run(sets)
   out = {}
   # The natives of the embedding, which every set is compiled against and no
   # option names another of.
@@ -1515,14 +1608,12 @@ def compile_to_files(sets=SHIPPED, out_dir=None, without=()):
     if out_dir is not None:
       target = os.path.join(out_dir, os.path.basename(target))
     write_if_changed(text, target)
-  # A native layer is one set and a fixed one, so both are compiled whatever a
-  # run names, see LAYERS.
-  for layer in LAYERS:
+  for layer, ncfg in layers:
     target = layer.target
     if out_dir is not None:
       target = os.path.join(out_dir, os.path.basename(target))
-    write_if_changed(render_native(layer, compile_native(layer)), target)
-  for config, blocks in compile_all(sets):
+    write_if_changed(render_native(layer, ncfg), target)
+  for config, blocks in compiled:
     paths = []
     for text, target, _what in written(blocks, config):
       if out_dir is not None:
@@ -1565,6 +1656,7 @@ def main():
   sets += [(p, True) for p in a.smt_semantics]
   sets = sets or list(SHIPPED)
   use_features(sets)
+  compiled, layers = compile_run(sets)
   # What the sets are named by in a line of the log: the directory they share
   # where they share one, so that a line names the file rather than the way to
   # it, see report.rel.
@@ -1576,7 +1668,7 @@ def main():
     report.step('Checking the generated signatures against %s'
                 % report.rel(home))
     bad, done = 0, []
-    for config, blocks in compile_all(sets):
+    for config, blocks in compiled:
       bad += check_order(blocks, report.rel(config.target),
                          config.decls.helper_prefixes()
                          + config.decls.constructor_prefixes(),
@@ -1591,8 +1683,7 @@ def main():
       done.append((report.rel(target), state,
                    None if wrong else '%d natives' % len(entries)))
       bad += wrong
-    for layer in LAYERS:
-      ncfg = compile_native(layer)
+    for layer, ncfg in layers:
       state, wrong = check_current(render_native(layer, ncfg), layer.target)
       done.append((report.rel(layer.target), state,
                    None if wrong else '%d natives' % len(ncfg.natives)))
@@ -1615,8 +1706,7 @@ def main():
                 '%d natives%s' % (len(entries),
                                   '' if changed else ', unchanged'),
                 width=width)
-  for layer in LAYERS:
-    ncfg = compile_native(layer)
+  for layer, ncfg in layers:
     ntarget = (os.path.join(a.out_dir, os.path.basename(layer.target))
                if a.out_dir is not None else layer.target)
     nchanged = write_if_changed(render_native(layer, ncfg), ntarget)
@@ -1624,7 +1714,7 @@ def main():
                 '%d natives%s' % (len(ncfg.natives),
                                   '' if nchanged else ', unchanged'),
                 width=width)
-  for (config, blocks), name in zip(compile_all(sets), named_sets):
+  for (config, blocks), name in zip(compiled, named_sets):
     for text, target, what in written(blocks, config):
       if a.out_dir is not None:
         target = os.path.join(a.out_dir, os.path.basename(target))

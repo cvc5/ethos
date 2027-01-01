@@ -843,12 +843,9 @@ FEATURES = Shape([], keyword='define-feature', noun='feature', params=False)
 NATIVES = Shape([], keyword='define-native-method', noun='native',
                 params=False)
 
-# One native of the embedding, i.e. one entry of
-# plugins/desugar/natives.eos. It says what a signature written in the
-# embedding may call and what each argument of it is, which is the whole of
-# what the declaration the desugar layer carries says; the compiler writes that
-# declaration, so nothing states it by hand. What a native *does* is said by a
-# backend, in a set of its own, see NATIVES.
+# The embedding declares its native vocabulary in plugins/desugar/natives.eos.
+# A semantics may also name a literal or a composition of natives with the
+# same form. The compiler supplies both backend definitions in that case.
 NATIVE_DECLS = Shape([], keyword='declare-native', noun='native',
                      extra_attrs={'op': 1, 'is': 1})
 
@@ -994,8 +991,8 @@ TYPES = Shape([TYPE_WF, TYPE_BOUNDED, TYPE_DEFAULT, TYPE_INHABITED], constructor
 
 INPUT_SYMBOLS = Shape([TERM, TYPE, IS_LIST_NIL])
 
-TARGET = Shapes(SYMBOLS, LITERALS, TYPES, VALUES, METHODS, FEATURES)
-INPUT_SET = Shapes(INPUT_SYMBOLS, METHODS, RULES, FEATURES)
+TARGET = Shapes(SYMBOLS, LITERALS, TYPES, VALUES, METHODS, FEATURES, NATIVE_DECLS)
+INPUT_SET = Shapes(INPUT_SYMBOLS, METHODS, RULES, FEATURES, NATIVE_DECLS)
 NATIVE_SET = Shapes(NATIVES)
 NATIVE_DECL_SET = Shapes(NATIVE_DECLS, NATIVE_TYPE_DECLS)
 AGGREGATE_SET = Shapes(AGGREGATES, EMBED_DATATYPES)

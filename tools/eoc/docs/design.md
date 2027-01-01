@@ -69,6 +69,45 @@ type is. What a native builds is in its text rather than in a block, so the
 compiler reads those names off the text and writes them into each block that
 calls it, as an `eoc-needs` directive.
 
+### Local native definitions
+
+Either semantics file can use `declare-native` to name a value for Lean
+and SMT-LIB. A model key belongs beside the operation that looks it up.
+For example, the [default target](../semantics/smt.eos) declares
+
+```lisp
+(declare-native div_by_zero_id () :op "\"@div_by_zero\"")
+```
+
+The inner quotes make the operator a string literal, as in
+[`natives.eos`](../../../plugins/desugar/natives.eos). Use the name in
+quotes, for example `("model_lookup" M "div_by_zero_id" (FunType Int Int))`.
+EOC emits `native_div_by_zero_id` in Lean and `div_by_zero_id` in SMT-LIB.
+The value of both is the string `@div_by_zero`.
+
+A parameterized definition can compose earlier definitions with `:is`.
+
+```lisp
+(declare-native prefix () :op "\"@item_\"")
+(declare-native item_name ((i <nat>)) :is ("str_concat" "prefix" ("n_to_str" i)))
+```
+
+Use lowercase names with digits and underscores, beginning with a letter.
+A local `:op` takes no parameters and holds a Boolean, a nonnegative
+integer, or a printable ASCII string without quotes or backslashes.
+A local `:is` takes up to five native parameters. It can use literals
+named by the embedding and the typed primitives listed in `NATIVE_RESULTS`
+in `sem_compile.py`, including their compositions such as `n_to_str`.
+EOC checks arities and parameter types in the expression and infers its
+result type. The ordinary native dependency rules trim unused definitions.
+
+The input can refer to target definitions. A custom target replaces the
+default, so it supplies its own definitions and the datatype helper
+`$smtx_dt_sel_fallback` when datatypes are enabled. The default now uses
+`@qdiv_by_zero` in both backends. Older SMT-LIB output used `@/_by_zero`.
+
+### Feature selection
+
 A feature is a part of the SMT-LIB language itself, such as datatypes, that a
 proof can use whatever its signature declares. A template marks what belongs to
 one, and a calculus may exclude it, see
