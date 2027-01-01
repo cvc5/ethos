@@ -434,14 +434,7 @@
     ; check if the head of the apply term is ($vsm_DtCons s dd n)
     ($native_ite ($native_veq ($smtx_apply_head_value v) ($vsm_DtCons s dd n))
       ($smtx_apply_arg_nth_value v m ($smtx_dt_num_sels ($smtx_dd_lookup s dd) n))
-      ; wrongly applied selector
-      ; we introduce an uninterpreted function wrong_apply_sel : (-> Int Int D T)
-      ; where (wrong_apply_sel_id n m) is the uninterpreted function corresponding
-      ; to wrong applications of the m^th selector of the n^th constructor of the datatype of v.
-        ($smtx_model_eval_apply M
-          ($native_apply_3 "model_lookup" M ($native_apply_2 "wrong_apply_sel_id" n m)
-            ($tsm_FunType ($tsm_Datatype s dd) ($smtx_ret_typeof_sel s dd n m)))
-        v)))
+      ($smtx_model_eval_apply M ($smtx_dt_sel_fallback M s dd n m) v)))
   )
 )
 

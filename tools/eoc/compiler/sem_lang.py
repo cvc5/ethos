@@ -601,6 +601,7 @@ class Vocab:
   def __init__(self):
     self.args = {}            # $name -> the level of each argument
     self.types = {}           # $name -> the type each argument is declared as
+    self.local = {}           # named native definitions of these semantics
     self.ops = {}             # the operator a native is defined as -> it
     # What a name of a *configuration* means, where the embedding calls it
     # something else: a primitive type is written `<numeral>` in a set and
@@ -660,13 +661,20 @@ class Vocab:
     """
     out = Vocab()
     out.args, out.ops = dict(self.args), self.ops
+    out.local = dict(self.local)
     out.types, out.ints, out.aliases = dict(self.types), self.ints, self.aliases
     out.spellings = self.spellings
     for b in blocks:
       for p in b.entries():
         if isinstance(p, Program):
           out.args[p.name] = [sig_level(t) for t in p.sig.items]
-        elif isinstance(p, Symbol) and p.decls.constructor_for(p) is not None:
+        elif p.decls.keyword == 'declare-native':
+          if not re.fullmatch('[a-z][a-z0-9_]*', p.name or ''):
+            die('%s: expected a lowercase native name' % b.origin)
+          if p.name in out.local or '$native_' + p.name in out:
+            die('%s: native %s is already declared' % (b.origin, p.name))
+          out.local[p.name] = p
+        elif p.decls.constructor_for(p) is not None:
           macro = p.decls.constructor_for(p).macro.format(symbol=p.name)
           out.args[macro] = [level_of(t) if t else None for t in p.types]
           out.types[macro] = list(p.types)
@@ -1011,10 +1019,8 @@ def apply_native(node, name, args, scope, entry, ctx, level):
   declaration. Naming instead the *operator* it is defined as is answered with
   the name to use, the same way naming a constructor is.
 
-  A native the embedding gives no name is the raw operator of the value layer,
-  applied through $native_apply_N. Only a set that builds values may name one:
-  the signature of an input builds terms, so a name it gives that the embedding
-  does not have is a misspelling rather than an operator.
+  Local definitions are called by name through $native_apply_N. Only a
+  set that builds values may also forward an undeclared backend operator.
   """
   if name.startswith('<'):
     die('%s: write %s without the quotes: a name in quotes is an operator, '
@@ -1037,9 +1043,15 @@ def apply_native(node, name, args, scope, entry, ctx, level):
     if means == name:
       die('%s: write "%s", which is what a set calls it, rather than "%s", '
           'which is what a backend does' % (entry.name, spelt, name))
-  if not ctx.raw_operators:
+  # Local definitions have a name in the native layer of each backend.
+  # Call that name directly, even in the input, after checking its arity.
+  if name in ctx.vocab.local:
+    arity = len(ctx.vocab.local[name].params)
+    if len(args) != arity:
+      die('%s: %s takes %d arguments, not %d'
+          % (entry.name, name, arity, len(args)))
+  elif not ctx.raw_operators:
     die('%s: there is no native called %s' % (entry.name, full))
-  # The raw operator of the value layer, which has no name of its own.
   return node.laid_out(['$native_apply_%d "%s"' % (len(args), name)]
                        + [cast(a, scope, entry, ctx, 'native')
                           for a in args]) \
@@ -1643,9 +1655,8 @@ class Symbol(Entry):
 
   def render(self, ctx, stage='model'):
     model = stage == 'model'
-    if self.decls.noun == 'feature':
-      # The head of the generated file is what says so to the stages, see
-      # head_lines in sem_compile.py.
+    if self.decls.noun in ('feature', 'native'):
+      # Features go in the header and local definitions in the native layers.
       return ''
     if self.has('exclude'):
       # The compilation has no place for this one, so instead of a model it

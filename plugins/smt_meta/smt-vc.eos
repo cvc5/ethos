@@ -163,23 +163,6 @@
   :pattern ((nat.+ x y))))
   :named smtx.nat.+.def))")
 
-(define-native-method /_by_zero_id
-  :smt-impl "; uninterpreted constant identifier for builtin partial functions
-(define-fun /_by_zero_id () String \"@/_by_zero\")")
-
-(define-native-method div_by_zero_id
-  :smt-impl "(define-fun div_by_zero_id () String \"@div_by_zero\")")
-
-(define-native-method mod_by_zero_id
-  :smt-impl "(define-fun mod_by_zero_id () String \"@mod_by_zero\")")
-
-(define-native-method wrong_apply_sel_id
-  :smt-impl "(define-fun wrong_apply_sel_id ((x Nat) (y Nat)) String
-  (str.++ \"@wrong_apply_sel_\" (str.from_int (nat.to_int x)) \"_\" (str.from_int (nat.to_int y))))")
-
-(define-native-method oob_seq_nth_id
-  :smt-impl "(define-fun oob_seq_nth_id () String \"@oob_seq_nth\")")
-
 (define-native-method uconst_id
   :smt-impl "(define-fun uconst_id ((x Nat)) String (str.++ \"@u.\" (str.from_int (nat.to_int x))))")
 

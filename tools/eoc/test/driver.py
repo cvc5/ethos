@@ -152,6 +152,92 @@ class SemanticsSelection(unittest.TestCase):
                             self.assertEqual(built.call_count, int(not no_build))
 
 
+class LocalNatives(unittest.TestCase):
+    """Named expressions supplied by the input and target, per compilation."""
+
+    @classmethod
+    def setUpClass(cls):
+        load_eoc_driver()
+        import sem_compile
+        cls.compiler = sem_compile
+
+    def compile(self, source, target=""):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "example.eos").write_text(source)
+            (root / "target.eos").write_text(target)
+            # Deliberately name the input first. It can use the target's names.
+            sets = [(str(root / "example.eos"), False),
+                    (str(root / "target.eos"), True)]
+            self.compiler.compile_to_files(sets, out_dir=temp)
+            return tuple((root / f).read_text() for f in
+                         ("user_defs.eo", "lean_native.lean", "smt_vc_native.smt2"))
+
+    def test_named_values_in_both_backends(self):
+        source = r"""
+(declare-native key () :op "\"@pick\"")
+(declare-native field ((i <nat>)) :is ("str_concat" "prefix" ("n_to_str" i)))
+(define-symbol first () :term (UConst "key" Bool))
+(define-symbol second () :term (UConst ("field" "n_zero") Bool))
+"""
+        target = r'(declare-native prefix () :op "\"@field_\"")'
+        eo, lean, smt = self.compile(source, target)
+        self.assertIn('($native_apply_0 "key")', eo)
+        self.assertIn('($native_apply_1 "field" $native_n_zero)', eo)
+        self.assertIn('def native_key : native_String := (native_string_lit "@pick")', lean)
+        self.assertIn('(define-fun key () String "@pick")', smt)
+        self.assertIn('(native_str_concat native_prefix (native_str_from_int '
+                      '(native_nat_to_int _arg0)))', lean)
+        self.assertIn('(str.++ prefix (str.from_int (nat.to_int _arg0)))', smt)
+        self.assertNotIn("wrong_apply_sel_id", lean + smt)
+        _, lean, smt = self.compile(source.replace("@pick", "@next"), target)
+        self.assertIn('"@next"', lean)
+        self.assertIn('"@next"', smt)
+        self.assertNotIn('"@pick"', lean + smt)
+        _, lean, smt = self.compile("")
+        self.assertNotIn("native_key", lean)
+        self.assertNotIn("define-fun key ", smt)
+
+    def test_default_target_keys(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.compiler.compile_to_files(out_dir=temp)
+            lean = (root / "lean_native.lean").read_text()
+            smt = (root / "smt_vc_native.smt2").read_text()
+            for key in ("div_by_zero", "mod_by_zero", "qdiv_by_zero", "oob_seq_nth"):
+                self.assertIn(f'def native_{key}_id : native_String := '
+                              f'(native_string_lit "@{key}")', lean)
+                self.assertIn(f'(define-fun {key}_id () String "@{key}")', smt)
+            self.assertNotIn("@/_by_zero", smt)
+
+    def test_literals_do_not_introduce_dependencies(self):
+        _, _, smt = self.compile(r"""
+(declare-native x () :op "\"@x\"")
+(declare-native label () :op "\"x\"")
+""")
+        self.assertIn('; $native label Vc\n', smt)
+        self.assertNotRegex(smt, r'(?m)^; \$native (?!x ).*\bx\b')
+
+    def test_invalid_declarations(self):
+        key = r'(declare-native key () :op "\"@key\"")'
+        for source, target, message in (
+            (key, key, "already declared"),
+            (key, '(declare-native value () :is "key")', "unknown native key"),
+            ('(declare-native streq () :op "0")', "", "already declared"),
+            ('(declare-native key () :op "unknown")', "", "expected a native literal"),
+            ('(declare-native key () :is "missing")', "", "unknown native missing"),
+            ('(declare-native key () :is ("str_concat" "str_c0"))', "", "takes 2 arguments"),
+            ('(declare-native key () :is ("n_to_str" "str_c0"))', "", "expects Nat"),
+            (key + '\n(define-symbol a () :term ("key" 0))', "", "takes 0 arguments"),
+            ('(define-symbol a () :term "key")', "", "there is no native"),
+        ):
+            with self.subTest(source=source, target=target):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                    self.compile(source, target)
+                self.assertIn(message, " ".join(err.getvalue().split()))
+
+
 class Features(unittest.TestCase):
     """What a run may go without, see compiler/sem_features.py."""
 

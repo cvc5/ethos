@@ -30,7 +30,7 @@
 ;; i.e. lowercase, and alphanumeric but for the underscore. That is so the name
 ;; declared here can be the name it forwards to as well, which is what :op says
 ;; where it cannot be, and what is left out where it can -- as it is for all but
-;; nine of them. That is also the name a backend implements it under, so an
+;; a few of them. That is also the name a backend implements it under, so an
 ;; entry of plugins/lean_meta/lean.eos or plugins/smt_meta/smt-vc.eos is named
 ;; after this one; a native neither layer implements is one both backends have
 ;; of their own. It comes out under a different spelling in each place it
@@ -114,6 +114,10 @@
 (declare-native z_max_width () :op "4294967296")
 
 (declare-native streq ((x1 <string>) (x2 <string>)))
+
+(declare-native str_concat ((s <string>) (t <string>)) :op "str.++")
+
+(declare-native str_from_int ((i <numeral>)) :op "str.from_int")
 
 ; The string constants the embedding is written over. Each forwards to a
 ; string literal rather than to a function, which is what :op says here as it
@@ -338,6 +342,8 @@
 ; quotes and everything else as itself, which here is a parameter. A backend
 ; implements none of these -- what they are is said once, here -- so they are
 ; the ones a backend's layer is silent about.
+
+(declare-native n_to_str ((n <nat>)) :is ("str_from_int" ("n_to_z" n)))
 
 (declare-native z_neg_one () :is ("zneg" "z_one"))
 

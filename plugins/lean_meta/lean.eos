@@ -379,22 +379,6 @@ def native_str_to_upper : native_String -> native_String
 def native_str_to_lower : native_String -> native_String
   | s => s.map impl_native_char_to_lower")
 
-(define-native-method qdiv_by_zero_id
-  :lean-impl "def native_qdiv_by_zero_id : native_String := (native_string_lit \"@qdiv_by_zero\")")
-
-(define-native-method div_by_zero_id
-  :lean-impl "def native_div_by_zero_id : native_String := (native_string_lit \"@div_by_zero\")")
-
-(define-native-method mod_by_zero_id
-  :lean-impl "def native_mod_by_zero_id : native_String := (native_string_lit \"@mod_by_zero\")")
-
-(define-native-method wrong_apply_sel_id
-  :lean-impl "def native_wrong_apply_sel_id (n m : native_Nat) : native_String :=
-  (native_string_lit \"@wrong_apply_sel_\") ++ (native_string_lit (toString n)) ++ (native_string_lit \"_\") ++ (native_string_lit (toString m))")
-
-(define-native-method oob_seq_nth_id
-  :lean-impl "def native_oob_seq_nth_id : native_String := (native_string_lit \"@oob_seq_nth\")")
-
 (define-native-method uconst_id
   :lean-impl "def native_uconst_id : native_Nat -> native_String
   | i => (native_string_lit \"@u.\") ++ (native_string_lit (toString i))")
